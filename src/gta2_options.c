@@ -43,6 +43,7 @@ static const char *const v_kscheme[] = { "classic", "modern", "mouse", "custom" 
 static const char *const l_kscheme[] = { "CLASSIC", "MODERN", "KEYBOARD + MOUSE", "CUSTOM" };
 static const char *const v_scheme[] = { "classic", "modern", "custom" };   /* PR #7's ANALOGUE: the switches below */
 static const char *const l_scheme[] = { "CLASSIC", "MODERN", "CUSTOM" };
+static const char *const v_movement[] = { "classic", "modern" };   /* CUSTOM's MOVEMENT (labels: l_scheme's first two) */
 /* ANALOGUE SETTINGS (the page under CONTROLS): the car steering of the ANALOGUE scheme (gta2_feel.c turns the index into the number) */
 static const char *const v_spreset[] = { "smooth", "snappy", "heavy", "custom" };
 static const char *const l_spreset[] = { "SMOOTH", "SNAPPY", "HEAVY", "CUSTOM" };
@@ -81,7 +82,14 @@ static const char *const l_camdist[] = { "1.0X", "1.25X", "1.5X", "1.75X", "2.0X
 static const char *const l_arrows[] = { "OFF", "ON", "NEAR TARGET" };
 static const char *const v_dpreset[] = { "1", "2", "3", "custom" };   /* DAY / NIGHT > PRESET */
 static const char *const l_dpreset[] = { "PRESET 1", "PRESET 2", "PRESET 3", "CUSTOM" };
-#define DN_SECS_MAX 7200   /* a phase: 0:00 .. 120:00 */
+#define DN_SECS_MAX 7200   /* a phase: up to 7200 s */
+/* A phase's length (maintainer 2026-11-28): the choice index is OFF (0: the phase is skipped), then 0 (1: the cycle stays
+ * in this phase for good), then 1 .. DN_SECS_MAX seconds (index = seconds + 1). Stored in settings.ini as off / 0 / <s>
+ * under day_len / sunset_len / night_len / sunrise_len (the old *_secs keys counted 0 as "skipped": read once). */
+#define DN_OFF 0
+#define DN_ALWAYS 1
+#define DN_IDX(secs) ((secs) + 1)   /* seconds >= 1 -> choice index */
+static int is_dn(int id) { return id >= OPT_DAY_SECS && id <= OPT_SUNRISE_SECS; }
 
 static int g_val[OPT_COUNT];
 
@@ -126,25 +134,71 @@ static void apply_steer_value(int c)   /* a number was changed by hand: the pres
  * proportions DAY 9 : SUNSET 4 : NIGHT 7.5 : SUNRISE 3.5 (the hours of gta2_daynight.c) */
 static const int k_dpreset[3][4] = { { 540, 240, 450, 210 }, { 1080, 480, 900, 420 }, { 2160, 960, 1800, 840 } };
 static int g_day_busy;
+/* the 0 rule's state (apply_day_secs): the lengths kept while a phase is 0, and which phase that is */
+static int g_dn_kept[4], g_dn_have_kept = 0, g_dn_zero = -1;
 static void apply_day_preset(int c)
 {
     if (c < 0 || c > 2)
         return;   /* CUSTOM: the lengths stay */
     g_day_busy = 1;
+    g_dn_have_kept = 0;
+    g_dn_zero = -1;
     for (int i = 0; i < 4; i++)
-        opt_set(OPT_DAY_SECS + i, k_dpreset[c][i]);
+        opt_set(OPT_DAY_SECS + i, DN_IDX(k_dpreset[c][i]));
     g_day_busy = 0;
 }
-static void apply_day_secs(int c)   /* a length changed by hand: the preset it equals, else CUSTOM */
+static int g_dn_changing = -1, g_dn_prev;   /* the phase opt_set is changing and its value before (apply_day_secs) */
+/* a length changed by hand (maintainer 2026-11-28): only one phase can be 0 - a 0 turns the others OFF (their lengths kept
+ * and back when that phase leaves 0); turning the third phase OFF makes the last one 0; changing another phase while one
+ * is 0 gives that one its kept length again (else OFF). Then the preset the four equal, else CUSTOM. */
+static void apply_day_secs(int c)
 {
-    (void)c;
     if (g_day_busy)
         return;
+    int me = g_dn_changing;
+    g_day_busy = 1;
+    if (me >= 0 && c == DN_ALWAYS) {   /* this phase for good: the others OFF */
+        if (!g_dn_have_kept)
+            for (int i = 0; i < 4; i++)
+                g_dn_kept[i] = i == me ? g_dn_prev : opt_get(OPT_DAY_SECS + i);
+        g_dn_have_kept = 1;
+        g_dn_zero = me;
+        for (int i = 0; i < 4; i++)
+            if (i != me)
+                opt_set(OPT_DAY_SECS + i, DN_OFF);
+    } else if (me >= 0 && me == g_dn_zero) {   /* the 0 phase moved on: the others come back */
+        for (int i = 0; g_dn_have_kept && i < 4; i++)
+            if (i != me)
+                opt_set(OPT_DAY_SECS + i, g_dn_kept[i] > DN_ALWAYS ? g_dn_kept[i] : DN_OFF);
+        g_dn_have_kept = 0;
+        g_dn_zero = -1;
+    } else if (me >= 0 && g_dn_zero >= 0) {   /* another phase changed while one is 0: that one gets its length back */
+        int z = g_dn_zero;
+        opt_set(OPT_DAY_SECS + z, g_dn_have_kept && g_dn_kept[z] > DN_ALWAYS ? g_dn_kept[z] : DN_OFF);
+        g_dn_have_kept = 0;
+        g_dn_zero = -1;
+    } else if (me >= 0 && c == DN_OFF) {   /* the third one OFF: the last one stays for good (0) */
+        int off = 0, r = -1;
+        for (int i = 0; i < 4; i++) {
+            if (opt_get(OPT_DAY_SECS + i) == DN_OFF)
+                off++;
+            else
+                r = i;
+        }
+        if (off == 3 && r >= 0) {
+            for (int i = 0; i < 4; i++)
+                g_dn_kept[i] = opt_get(OPT_DAY_SECS + i);
+            g_dn_have_kept = 1;
+            g_dn_zero = r;
+            opt_set(OPT_DAY_SECS + r, DN_ALWAYS);
+        }
+    }
+    g_day_busy = 0;
     int p = 3;
     for (int k = 0; k < 3 && p == 3; k++) {
         int same = 1;
         for (int i = 0; i < 4; i++)
-            same &= opt_get(OPT_DAY_SECS + i) == k_dpreset[k][i];
+            same &= opt_get(OPT_DAY_SECS + i) == DN_IDX(k_dpreset[k][i]);
         if (same)
             p = k;
     }
@@ -187,6 +241,7 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_PERF_SPEED]     = { "GAME SPEED", NULL, 2, v_onoff, l_onoff, 0, apply_perf },
     [OPT_RADIO_HALF_RATE] = { "RADIO RATE FIX", "radio_half_rate", 2, v_onoff, l_onoff, 1, apply_radio },
     [OPT_CONTROL_SCHEME] = { "CONTROLLER", "control_scheme", 3, v_scheme, l_scheme, 0, apply_nothing },
+    [OPT_MOVEMENT]       = { "MOVEMENT", "custom_movement", 2, v_movement, l_scheme, 1, apply_nothing },   /* CUSTOM only */
     [OPT_RUMBLE]         = { "RUMBLE", "rumble", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_KEY_SCHEME]     = { "KEYBOARD", "keyboard_scheme", 4, v_kscheme, l_kscheme, 0, apply_keys },
     [OPT_PEDESTRIANS]    = { "PEDESTRIANS", "pedestrians", 4, v_factor, l_factor, 0, apply_peds },
@@ -218,10 +273,10 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_DAY_NIGHT]      = { "CYCLE", "day_night", 2, v_onoff, l_onoff, 0, apply_nothing },   /* DAY / NIGHT page */
     [OPT_DAY_PRESET]     = { "PRESET", "day_preset", 4, v_dpreset, l_dpreset, 0, apply_day_preset },
     /* numeric (values NULL): the choice is the number of seconds, shown M:SS */
-    [OPT_DAY_SECS]       = { "DAY", "day_secs", DN_SECS_MAX + 1, NULL, NULL, 540, apply_day_secs },
-    [OPT_SUNSET_SECS]    = { "SUNSET", "sunset_secs", DN_SECS_MAX + 1, NULL, NULL, 240, apply_day_secs },
-    [OPT_NIGHT_SECS]     = { "NIGHT", "night_secs", DN_SECS_MAX + 1, NULL, NULL, 450, apply_day_secs },
-    [OPT_SUNRISE_SECS]   = { "SUNRISE", "sunrise_secs", DN_SECS_MAX + 1, NULL, NULL, 210, apply_day_secs },
+    [OPT_DAY_SECS]       = { "DAY", "day_len", DN_SECS_MAX + 2, NULL, NULL, DN_IDX(540), apply_day_secs },
+    [OPT_SUNSET_SECS]    = { "SUNSET", "sunset_len", DN_SECS_MAX + 2, NULL, NULL, DN_IDX(240), apply_day_secs },
+    [OPT_NIGHT_SECS]     = { "NIGHT", "night_len", DN_SECS_MAX + 2, NULL, NULL, DN_IDX(450), apply_day_secs },
+    [OPT_SUNRISE_SECS]   = { "SUNRISE", "sunrise_len", DN_SECS_MAX + 2, NULL, NULL, DN_IDX(210), apply_day_secs },
     /* issue #6 (maintainer 2026-11-28: an ENHANCEMENTS switch - purists do not need it): off = church saves only */
     [OPT_SAVE_ANYWHERE]  = { "SAVE ANYWHERE", "save_anywhere", 2, v_onoff, l_onoff, 0, apply_nothing },
     /* PR #7 (maverick-hunter) as ENHANCEMENTS switches (maintainer 2026-11-28), off by default (the original); each
@@ -254,6 +309,13 @@ static int find_choice(int id, const char *v)
 {
     if (!v)
         return g_def[id].def;
+    if (is_dn(id)) {   /* off / 0 / seconds */
+        if (!strcmp(v, "off"))
+            return DN_OFF;
+        char *end;
+        long n = strtol(v, &end, 10);
+        return end == v || n < 0 || n > DN_SECS_MAX ? g_def[id].def : n == 0 ? DN_ALWAYS : DN_IDX((int)n);
+    }
     if (!g_def[id].values) {   /* numeric */
         char *end;
         long n = strtol(v, &end, 10);
@@ -270,14 +332,54 @@ void opt_load_all(void)
     for (int id = 0; id < OPT_COUNT; id++)
         if (g_def[id].key)
             g_val[id] = find_choice(id, wr_settings_get(g_def[id].key, NULL));
+    /* issue #12 (once, while custom_movement is not in the file yet): CONTROLLER CUSTOM of before walked the classic way
+     * (its old FORWARD / BACKWARD list is gone); a MODERN with buttons of the player's own (mbind_<n>, any profile)
+     * becomes CUSTOM with the modern walking - MODERN is a fixed layout now */
+    if (!wr_settings_get("custom_movement", NULL)) {
+        if (g_val[OPT_CONTROL_SCHEME] == SCHEME_CUSTOM)
+            g_val[OPT_MOVEMENT] = 0;
+        else if (g_val[OPT_CONTROL_SCHEME] == SCHEME_MODERN) {
+            int own = 0;
+            for (int pr = 1; pr <= 3 && !own; pr++)
+                for (int i = 0; i < 40 && !own; i++) {
+                    char k[24];
+                    if (pr == 1)
+                        snprintf(k, sizeof k, "mbind_%d", i);
+                    else
+                        snprintf(k, sizeof k, "p%d_mbind_%d", pr, i);
+                    own = wr_settings_get(k, NULL) != NULL;
+                }
+            if (own) {
+                g_val[OPT_CONTROL_SCHEME] = SCHEME_CUSTOM;
+                g_val[OPT_MOVEMENT] = 1;
+                wr_settings_set("control_scheme", v_scheme[SCHEME_CUSTOM]);
+            }
+        }
+        wr_settings_set("custom_movement", v_movement[g_val[OPT_MOVEMENT]]);
+    }
     /* DAY / NIGHT: the DAY LENGTH of before (24 / 48 / 96) becomes PRESET 1 / 2 / 3; a preset sets the four lengths */
     if (!wr_settings_get("day_preset", NULL)) {
         const char *old = wr_settings_get("day_length", NULL);
         g_val[OPT_DAY_PRESET] = old && !strcmp(old, "48") ? 1 : old && !strcmp(old, "96") ? 2 : 0;
     }
+    for (int i = 0; i < 4; i++) {   /* the old *_secs keys (0 = skipped) once, when the new one is not there yet */
+        static const char *const old_key[4] = { "day_secs", "sunset_secs", "night_secs", "sunrise_secs" };
+        const char *o = wr_settings_get(old_key[i], NULL);
+        if (!wr_settings_get(g_def[OPT_DAY_SECS + i].key, NULL) && o) {
+            long n = strtol(o, NULL, 10);
+            g_val[OPT_DAY_SECS + i] = n <= 0 ? DN_OFF : DN_IDX(n > DN_SECS_MAX ? DN_SECS_MAX : (int)n);
+        }
+    }
     if (g_val[OPT_DAY_PRESET] < 3)
         for (int i = 0; i < 4; i++)
-            g_val[OPT_DAY_SECS + i] = k_dpreset[g_val[OPT_DAY_PRESET]][i];
+            g_val[OPT_DAY_SECS + i] = DN_IDX(k_dpreset[g_val[OPT_DAY_PRESET]][i]);
+    g_dn_zero = -1;   /* a 0 read from the file: the others OFF, as the menu would have left them */
+    for (int i = 0; i < 4; i++)
+        if (g_val[OPT_DAY_SECS + i] == DN_ALWAYS && g_dn_zero < 0)
+            g_dn_zero = i;
+    for (int i = 0; g_dn_zero >= 0 && i < 4; i++)
+        if (i != g_dn_zero)
+            g_val[OPT_DAY_SECS + i] = DN_OFF;
     int m = wr_overlay_parse(wr_settings_get("performance_overlay", "off"));
     g_val[OPT_PERF_FPS] = !!(m & WR_PERF_FPS);
     g_val[OPT_PERF_FRAMETIME] = !!(m & WR_PERF_FRAMETIME);
@@ -303,11 +405,18 @@ const char *opt_choice_label(int id, int c)
 {
     if (id < 0 || id >= OPT_COUNT || c < 0 || c >= g_def[id].n)
         return "";
-    if (!g_def[id].labels) {   /* numeric: seconds as M:SS (a few buffers: callers print it at once) */
+    if (!g_def[id].labels) {   /* numeric: a phase's seconds - OFF, 0 (this phase for good), 1 .. (a few buffers) */
         static char buf[4][16];
         static int k;
         char *b = buf[k++ & 3];
-        snprintf(b, 16, "%d:%02d", c / 60, c % 60);
+        if (is_dn(id) && c == DN_OFF)
+            return "OFF";
+        if (is_dn(id) && g_val[OPT_DAY_PRESET] == 3)   /* CUSTOM: minutes and seconds, 0 = that phase for good */
+            snprintf(b, 16, "%d MIN %d S", (c - 1) / 60, (c - 1) % 60);
+        else {   /* PRESET 1 / 2 / 3: M:SS as before (maintainer 2026-11-28) */
+            int secs = is_dn(id) ? c - 1 : c;
+            snprintf(b, 16, "%d:%02d", secs / 60, secs % 60);
+        }
         return b;
     }
     return g_def[id].labels[c];
@@ -319,7 +428,23 @@ void opt_set(int id, int c)
 {
     if (id < 0 || id >= OPT_COUNT || c < 0 || c >= g_def[id].n || g_val[id] == c)
         return;
+    int old_c = g_val[id];
     g_val[id] = c;
+    if (is_dn(id)) {
+        char v[16];
+        if (c == DN_OFF)
+            snprintf(v, sizeof v, "off");
+        else
+            snprintf(v, sizeof v, "%d", c - 1);
+        wr_settings_set(g_def[id].key, v);
+        int was = g_dn_changing, was_prev = g_dn_prev;
+        g_dn_changing = id - OPT_DAY_SECS;
+        g_dn_prev = old_c;
+        g_def[id].apply(c);
+        g_dn_changing = was;
+        g_dn_prev = was_prev;
+        return;
+    }
     if (g_def[id].key && !g_def[id].values) {
         char v[16];
         snprintf(v, sizeof v, "%d", c);

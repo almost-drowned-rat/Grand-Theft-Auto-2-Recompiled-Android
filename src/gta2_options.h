@@ -47,7 +47,8 @@ enum {
     OPT_BLIP_POLICE,       /* OFF / ON: police / law cars (maintainer 2026-11-27) */
     OPT_DAY_NIGHT,         /* OFF / ON: the DAY / NIGHT cycle (gta2_daynight.c) */
     /* ENHANCEMENTS > DAY / NIGHT page (maintainer 2026-11-28): PRESET 1 / 2 / 3 = 24 / 48 / 96 real minutes a day,
-     * CUSTOM = the four phases' own lengths; the four are numeric: choice = seconds (0 = the phase is skipped) */
+     * CUSTOM = the four phases' own lengths; the four are numeric: choice 0 = OFF (skipped), 1 = 0 s (that phase for
+     * good, the others OFF), k = k-1 s (settings day_len / sunset_len / night_len / sunrise_len: off / 0 / <s>) */
     OPT_DAY_PRESET,
     OPT_DAY_SECS, OPT_SUNSET_SECS, OPT_NIGHT_SECS, OPT_SUNRISE_SECS,
     OPT_SAVE_ANYWHERE,     /* OFF / ON: SAVE GAME in the pause menu, LOAD GAME in the main menu (issue #6) */
@@ -66,13 +67,14 @@ enum {
     OPT_STEER_PRESET,      /* SMOOTH / SNAPPY / HEAVY / CUSTOM: sets the three numbers below; changing one of them makes it match or CUSTOM */
     OPT_STEER_DEAD,        /* ANALOGUE car steering: stick dead zone 0.04 .. 0.20 (default 0.10) */
     OPT_STEER_CURVE,       /* curve 1.0 .. 3.0, higher = finer around the middle (default 1.6) */
-    OPT_STEER_HOLD,        /* smoothing: ticks one steering pulse is held, 1 .. 4 (default 2) */
+    OPT_STEER_HOLD,        /* smoothing: ticks the steering push takes to follow the stick, 1 .. 4 (default 2) */
     OPT_ENDLESS_SPRINT,    /* OFF / ON cheat: the sprint never runs out (gta2_state.c) */
     /* ENHANCEMENTS > SPRINT page (maintainer 2026-11-28: as the minimap - SPRINT, PRESET, SPRINT BAR, its position) */
     OPT_SPRINT_PRESET,     /* PRESET 1 / PRESET 2: the stamina sprint's numbers (1 the maintainer's, 2 PR #7's) */
     OPT_SPRINT_BAR,        /* OFF / ON: draw the sprint stamina bar on foot (gta2_state.c) */
     OPT_SPRINT_BAR_X,      /* 0% .. 100% in 2.5% steps: the bar's middle, left .. right (default 52.5%) */
     OPT_SPRINT_BAR_Y,      /* 0% .. 100%: the bar's top, top .. bottom (default 10%) */
+    OPT_MOVEMENT,          /* CLASSIC / MODERN: how CONTROLLER CUSTOM walks (maintainer 2026-11-28, issue #12) */
     OPT_COUNT
 };
 
@@ -84,10 +86,15 @@ int         opt_get(int id);
 int         opt_is_numeric(int id);           /* choice = a number (DAY / NIGHT's seconds) */
 
 /* OPT_CONTROL_SCHEME values (CLASSIC / MODERN / CUSTOM). PR #7's ANALOGUE scheme (maverick-hunter) is split into the
- * switches above (maintainer 2026-11-28): each scheme keeps its own buttons. */
+ * switches above (maintainer 2026-11-28): each scheme keeps its own buttons.
+ * Issue #12 (maintainer 2026-11-28): CLASSIC and MODERN are fixed layouts; CUSTOM is the player's own mapping by function
+ * (ON FOOT / IN A CAR / CAMERA, the MODERN functions, PROFILE 1-3) and walks as MOVEMENT says (CLASSIC / MODERN).
+ *   SCHEME_SLOTS()      the buttons work by function (MODERN's fixed layout or CUSTOM's own)
+ *   SCHEME_MODERNISH()  the modern walking: the stick walks where it points, the right stick aims */
 enum { SCHEME_CLASSIC, SCHEME_MODERN, SCHEME_CUSTOM };
 #define SCHEME_IS(v) (opt_get(OPT_CONTROL_SCHEME) == (v))
-#define SCHEME_MODERNISH() SCHEME_IS(SCHEME_MODERN)
+#define SCHEME_SLOTS() (SCHEME_IS(SCHEME_MODERN) || SCHEME_IS(SCHEME_CUSTOM))
+#define SCHEME_MODERNISH() (SCHEME_IS(SCHEME_MODERN) || (SCHEME_IS(SCHEME_CUSTOM) && opt_get(OPT_MOVEMENT)))
 int         opt_default(int id);
 void        opt_set(int id, int c);           /* store + apply */
 int         opt_visible(int id);              /* 0: hidden on this platform */

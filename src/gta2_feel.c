@@ -6,8 +6,9 @@
  *   - walking speed that follows how far the stick is pushed,
  *   - turning that eases toward the stick instead of a fixed rate, with less forward speed while the ped is
  *     still facing away (as most third-person games do),
- *   - car steering that follows the stick sideways: the game's steering is a three-state byte (phys+0xAD),
- *     so a partial push is pulsed on and off over the ticks (error diffusion), the average being the push.
+ *   - car steering that follows the stick sideways: the game's steering is a three-state byte (phys+0xAD); the byte is
+ *     held while the stick is pushed and the wheel angle the physics makes of it (phys+0x78) is scaled to the push
+ *     (sub_004A16B0 wrapper; maverick-hunter's analog-physics-v2, issue #12 - it replaced the PR's pulses).
  * the ANALOGUE feel = DEFAULT changes nothing. The presets are starting points to be tuned by feel; every number can be
  * set in saves/settings.ini as feel_<name> (see gta2_feel.h; the game reads that file once, at start-up).
  */
@@ -257,10 +258,18 @@ static float pedal_of(float t)
 static float g_pull_r, g_pull_l, g_duty = -1;
 static int g_gas_lead;   /* the gas pedal is pressed more than the brake: its pull sets a target speed */
 static float g_gas_pull; /* that pull, 0..1 linear */
+/* issue #12 (maverick-hunter's analog-physics-v2, maintainer 2026-11-28): reverse and the brake are no longer pulsed -
+ * the physics wrappers of gta2_manual.c hold the game's own reverse pedal (sub_0049E950) and brake pressure
+ * (sub_0049E980) to the share pulled, and the wheel angle (sub_004A16B0) to the steering push. 1.0 = the game's own
+ * value (keys, d-pad, buttons, nothing analogue pressed). The forward gas stays the target speed (gas_for_speed). */
+static float g_cap_rev = 1.0f, g_cap_brake = 1.0f, g_steer_scale = 1.0f;
+float gta2_feel_pedal_cap(int kind) { return kind == 1 ? g_cap_rev : kind == 2 ? g_cap_brake : 1.0f; }
+float gta2_feel_steer_scale(void) { return g_steer_scale; }
 
 void gta2_feel_car_pre(void)
 {
     g_duty = -1;
+    g_cap_rev = g_cap_brake = g_steer_scale = 1.0f;
     if (!pedals_active())
         return;
     uint32_t ped = gta2_player_ped();
@@ -281,7 +290,12 @@ void gta2_feel_car_pre(void)
         wr_wr8(player + 0x78, 1);   /* the game's own gas / brake / reverse logic sees the pull as a press ... */
     if (pl > 0)
         wr_wr8(player + 0x79, 1);
-    g_duty = dig ? -1 : (pr > pl ? pr : pl);   /* ... and the throttle it gives is gated to the pull afterwards */
+    g_duty = dig ? -1 : (pr > pl ? pr : pl);   /* ... and what it gives is held to the pull afterwards */
+    if (!dig) {   /* reverse = the brake pedal's pull; the brake = the pull of the pedal against the rolling direction */
+        float fr = pr > 0 ? pr : 1.0f, fl = pl > 0 ? pl : 1.0f;
+        g_cap_rev = fl;
+        g_cap_brake = fr < fl ? fr : fl;
+    }
     g_gas_lead = pr > 0 && pr >= pl;
     /* the gas pedal's pull for the target speed: linear past the pedals' DEAD ZONE, full from FULL AT */
     float t = g_pull_r, dz, fu;
@@ -350,16 +364,14 @@ static int gas_for_speed(uint32_t car, uint32_t phys, float pull, float *speed_o
 void gta2_feel_car_step(void)
 {
     gta2_feel_move_reset();   /* in a car: the next time on foot starts standing */
-    static float err, acc_gas;
-    static int hold_left, out;
+    static float smooth;
     static int logged, bad, tlogged;
     int steer_on = steer_active(), trig_on = pedals_active();
     if (!steer_on && !trig_on)
         return;
     uint32_t ped = gta2_player_ped();
     if (!ped || !gta2_player_driving() || !wr_mem_valid(ped, 0x170)) {
-        err = 0;
-        hold_left = 0;
+        smooth = 0;
         return;
     }
     uint32_t car = wr_rd32(ped + 0x16C);
@@ -377,33 +389,16 @@ void gta2_feel_car_step(void)
          * gameplay_input_pause.md 3.3): phys+0x93 = drive forward (forward held, standing or rolling forward),
          * phys+0x94 = drive backward, phys+0x91 = brake (the pedal against the rolling direction). The PR gated 0x91
          * as "the gas" - so forward driving was always full gas. Now: forward = a target speed (gas_for_speed,
-         * linear in the pull); backward and the brake = gated to the pull. */
-        static float acc_rev, acc_brk;
+         * linear in the pull); backward and the brake = the game's own pedal / pressure held to the pull (issue #12,
+         * the physics wrappers in gta2_manual.c, g_cap_rev / g_cap_brake). */
         float speed = 0, vmax = 0;
         if (wr_rd8(phys + 0x93) && g_gas_lead)
             wr_wr8(phys + 0x93, (uint8_t)gas_for_speed(car, phys, g_gas_pull, &speed, &vmax));
-        if (wr_rd8(phys + 0x94)) {
-            acc_rev += g_duty;
-            int on = acc_rev >= 1.0f;
-            if (on)
-                acc_rev -= 1.0f;
-            wr_wr8(phys + 0x94, (uint8_t)on);
-        } else
-            acc_rev = 0;
-        if (wr_rd8(phys + 0x91)) {
-            acc_brk += g_duty;
-            int on = acc_brk >= 1.0f;
-            if (on)
-                acc_brk -= 1.0f;
-            wr_wr8(phys + 0x91, (uint8_t)on);
-        } else
-            acc_brk = 0;
-        (void)acc_gas;
         static int lines, tk;
         if ((tk++ % 30) == 0 && lines++ < 600)   /* test logging: 5 minutes of driving at 2 lines a second */
-            wr_log("feel: pedals gas %.2f brake %.2f -> %.2f (forward %d, backward %d, brake %d) speed %.0f / target %.0f / top %.0f",
-                   g_pull_r, g_pull_l, g_duty, wr_rd8(phys + 0x93), wr_rd8(phys + 0x94), wr_rd8(phys + 0x91), speed,
-                   g_gas_pull * vmax, vmax);
+            wr_log("feel: pedals gas %.2f brake %.2f (forward %d, backward %d, brake %d) reverse %.2f brake %.2f "
+                   "speed %.0f / target %.0f / top %.0f", g_pull_r, g_pull_l, wr_rd8(phys + 0x93), wr_rd8(phys + 0x94),
+                   wr_rd8(phys + 0x91), g_cap_rev, g_cap_brake, speed, g_gas_pull * vmax, vmax);
         if (!tlogged++)
             wr_log("feel: analog pedals active (car %08x phys %08x)", car, phys);
     }
@@ -412,22 +407,16 @@ void gta2_feel_car_step(void)
     float sx, sy;
     stick_xy(gta2_steer_stick(), &sx, &sy);
     float t = steer_of(sx);
-    if (t == 0) {   /* centred: the game's own steering stays (d-pad, keyboard), no leftover pulse */
-        err = 0;
-        hold_left = 0;
-        return;
-    }
     const gta2_feel *f = gta2_feel_get();
-    int hold = (int)f->steer_hold;
-    if (hold_left <= 0) {   /* error diffusion: the average of the pulses over time is t */
-        err += t * (float)hold;
-        float th = 0.5f * (float)hold;
-        out = err > th ? 1 : err < -th ? -1 : 0;
-        err -= (float)(out * hold);
-        hold_left = hold;
-    }
-    hold_left--;
-    wr_wr8(phys + 0xAD, (uint8_t)(out > 0 ? 0xFF : out < 0 ? 1 : 0));   /* right only = 0xFF, left only = 1 */
+    float hold = f->steer_hold < 1.0f ? 1.0f : f->steer_hold;
+    smooth += (t - smooth) / hold;   /* SMOOTHING: the push follows the stick over steer_hold ticks */
+    if (smooth > -0.01f && smooth < 0.01f)
+        smooth = 0;
+    if (t == 0 && smooth == 0)   /* centred: the game's own steering stays (d-pad, keyboard) */
+        return;
+    float m = smooth < 0 ? -smooth : smooth;
+    g_steer_scale = 0.2f + 0.8f * (m > 1.0f ? 1.0f : m);   /* the wheel angle: 20 % .. full lock (sub_004A16B0 wrapper) */
+    wr_wr8(phys + 0xAD, (uint8_t)(smooth > 0 ? 0xFF : 1));   /* right only = 0xFF, left only = 1 */
     if (!logged++)
         wr_log("feel: analog car steering active (car %08x phys %08x)", car, phys);
 }

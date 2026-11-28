@@ -364,8 +364,45 @@ float gta2_sprint_factor(uint32_t obj)
     return ped && wr_mem_valid(ped, 0x170) && wr_rd32(ped + 0x168) == obj ? f : 1.0f;
 }
 
+/* FALL WATCH (maintainer 2026-11-28: now and then the player drops under the street - can turn, not walk, a jump moves
+ * him; trigger unknown, all OS): each on-foot step compares the ped's height with the step before. A drop of 3/4 of a
+ * block or more in one tick is logged with what the port did to the movement in that tick (twin-stick angle, ANALOGUE
+ * speed, SPRINT) and the last positions, so a player's data/gta2.log shows the trigger. Max 20 lines a run. */
+static void fall_watch(uint32_t ped)
+{
+    static uint32_t last_ped;
+    static int32_t hx[4], hy[4], hz[4];
+    static int n, logged;
+    if (!ped || !wr_mem_valid(ped, 0x280) || !wr_rd32(ped + 0x168)) {   /* no ped / in a car: start again */
+        last_ped = 0;
+        return;
+    }
+    int32_t x = (int32_t)wr_rd32(ped + 0x1AC), y = (int32_t)wr_rd32(ped + 0x1B0), z = (int32_t)wr_rd32(ped + 0x1B4);
+    if (ped != last_ped) {
+        last_ped = ped;
+        n = 0;
+    } else if (n > 0 && hz[(n - 1) & 3] - z >= 0x3000 && logged < 20) {
+        logged++;
+        int k = (n - 1) & 3;   /* twin / scale / sprint: still last tick's, the ones that moved the ped since */
+        uint32_t obj = wr_rd32(ped + 0x168);
+        wr_log("fall: z %.2f -> %.2f at %.2f,%.2f (from %.2f,%.2f) state %u/%u heading %u twin %d scale %.2f sprint %d "
+               "scheme %d", hz[k] / 16384.0, z / 16384.0, x / 16384.0, y / 16384.0, hx[k] / 16384.0, hy[k] / 16384.0,
+               wr_rd32(ped + 0x278), wr_rd32(ped + 0x27C), obj && wr_mem_valid(obj + 0x40, 2) ? wr_rd16(obj + 0x40) % 1440 : 0,
+               g_twin_obj ? g_twin_angle : -1, (double)g_feel_scale, g_sprint_left, opt_get(OPT_CONTROL_SCHEME));
+        for (int i = n >= 4 ? 4 : n, j = 0; i > 0; i--, j++) {
+            int q = (n - i) & 3;
+            wr_log("fall:   step -%d: %.2f,%.2f,%.2f", i, hx[q] / 16384.0, hy[q] / 16384.0, hz[q] / 16384.0);
+        }
+    }
+    hx[n & 3] = x;
+    hy[n & 3] = y;
+    hz[n & 3] = z;
+    n++;
+}
+
 void gta2_modern_on_foot(uint32_t player, uint32_t ped)
 {
+    fall_watch(ped);
     g_twin_obj = 0;
     g_feel_scale = 1.0f;
     if (!gta2_feel_active())

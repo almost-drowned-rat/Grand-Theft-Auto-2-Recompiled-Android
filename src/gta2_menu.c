@@ -156,7 +156,7 @@ static const mline l_sprintbar[] = {
     { NULL, L_OPT, OPT_SPRINT_BAR }, { NULL, L_OPT, OPT_SPRINT_BAR_X }, { NULL, L_OPT, OPT_SPRINT_BAR_Y },
 };
 /* ENHANCEMENTS > DAY / NIGHT (maintainer 2026-11-28): the cycle on / off, PRESET 1 / 2 / 3 / CUSTOM, then each phase's
- * length in real time to the second (0:00 skips it: only DAY > 0 = always day) */
+ * length in seconds: OFF skips it, 0 keeps the game in that phase (the others go OFF; gta2_options.c) */
 static const mline l_daynight[] = {
     { NULL, L_OPT, OPT_DAY_NIGHT }, { NULL, L_OPT, OPT_DAY_PRESET },
     { NULL, L_OPT, OPT_DAY_SECS }, { NULL, L_OPT, OPT_SUNSET_SECS }, { NULL, L_OPT, OPT_NIGHT_SECS },
@@ -376,12 +376,81 @@ static void upper_text(const char *s, char *out, size_t cap)
     out[k] = 0;
 }
 
+/* DAY / NIGHT, CUSTOM (maintainer 2026-11-28): a phase's length is entered as minutes, then seconds - OK on the line starts
+ * with the minutes (they blink), OK again the seconds, OK again ends; left / right change the blinking part, B / up / down
+ * end it too. Without it left / right step the length as before (down to 0 and OFF). */
+static int g_dn_edit;   /* 0 = not editing, 1 = minutes, 2 = seconds (the current line) */
+static int dn_custom_line(const mline *l)
+{
+    return l->kind == L_OPT && l->arg >= OPT_DAY_SECS && l->arg <= OPT_SUNRISE_SECS && opt_get(OPT_DAY_PRESET) == 3;
+}
+/* the page's hint: how long a whole day lasts (the four lengths added up); CUSTOM also how the lengths work */
+static void dn_hint(const char **h0, const char **h1, const char **h2)
+{
+    static char b[40];
+    int secs = 0, forever = 0;
+    for (int i = 0; i < 4; i++) {
+        int c = opt_get(OPT_DAY_SECS + i);   /* 0 = OFF, 1 = 0 (for good), k = k-1 s */
+        forever |= c == 1;
+        secs += c > 1 ? c - 1 : 0;
+    }
+    if (forever)
+        snprintf(b, sizeof b, "ONE PHASE FOR GOOD");
+    else if (!secs)
+        snprintf(b, sizeof b, "ALWAYS DAY");
+    else if (opt_get(OPT_DAY_PRESET) == 3)
+        snprintf(b, sizeof b, "A DAY LASTS %d MIN %d S", secs / 60, secs % 60);
+    else
+        snprintf(b, sizeof b, "A DAY LASTS %d MINUTES", (secs + 30) / 60);
+    *h0 = b;
+    *h1 = *h2 = NULL;
+    if (opt_get(OPT_DAY_PRESET) == 3) {
+        *h1 = g_dn_edit == 2 ? "OK WHEN DONE" : g_dn_edit ? "OK FOR SECONDS" : "OK SETS MIN AND S";
+        *h2 = "0 KEEPS THAT PHASE";
+    }
+}
+static void dn_step(const mline *l, int d)
+{
+    static uint32_t last, start;   /* held: 5 at a time after 2 s */
+    uint32_t now = wr_time_ms();
+    if (now - last > 200)
+        start = now;
+    last = now;
+    int step = now - start > 2000 ? 5 : 1;
+    int c = opt_get(l->arg), secs = c <= 1 ? 0 : c - 1;   /* OFF counts as 0 */
+    int m = secs / 60, sec = secs % 60;
+    if (g_dn_edit == 1)
+        m += d * step;
+    else
+        sec += d * step;
+    m = m < 0 ? 0 : m > 120 ? 120 : m;
+    sec = sec < 0 ? 0 : sec > 59 ? 59 : sec;
+    if (m == 120)
+        sec = 0;   /* 120 MIN at most */
+    secs = m * 60 + sec;
+    opt_set(l->arg, secs ? secs + 1 : 1);   /* 0 = that phase for good */
+}
+
 /* "LABEL" + value for a line */
 static void line_value(const mline *l, char *v, size_t cap)
 {
     v[0] = 0;
     switch (l->kind) {
-    case L_OPT: snprintf(v, cap, "%s", opt_choice_label(l->arg, opt_get(l->arg))); break;
+    case L_OPT:
+        if (g_dn_edit && dn_custom_line(l) && l == &g_pages[g_vp].l[g_cur]) {   /* the part being entered blinks */
+            int c = opt_get(l->arg), secs = c <= 1 ? 0 : c - 1;
+            int off = (wr_time_ms() / 300) & 1;
+            char m[8], sc[8];
+            snprintf(m, sizeof m, "%d", secs / 60);
+            snprintf(sc, sizeof sc, "%d", secs % 60);
+            if (off)
+                for (char *q = g_dn_edit == 1 ? m : sc; *q; q++)
+                    *q = ' ';
+            snprintf(v, cap, "%s MIN %s S", m, sc);
+            break;
+        }
+        snprintf(v, cap, "%s", opt_choice_label(l->arg, opt_get(l->arg)));
+        break;
     case L_VOL: snprintf(v, cap, "%u", (vol_get(l->arg) * 10 + 63) / 127); break;
     case L_CHEAT: snprintf(v, cap, "%s", cheat_on(l->arg) ? "ON" : "OFF"); break;
     case L_LANG: snprintf(v, cap, "%s", g_lang_name[g_lang_sel]); break;
@@ -465,6 +534,8 @@ static void build_mapping_page(void)
 {
     int n = 0;
     l_mapping[n++] = (mline){ "DEVICE", L_DEVICE, 0 };
+    if (!g_map_keyboard)   /* CUSTOM's walking, above the profile (maintainer 2026-11-28, issue #12) */
+        l_mapping[n++] = (mline){ NULL, L_OPT, OPT_MOVEMENT };
     l_mapping[n++] = (mline){ "PROFILE", L_PROFILE, 0 };   /* STOCK, 1..3: a whole mapping each (maintainer 2026-11-27) */
     l_mapping[n++] = (mline){ "", L_HEAD, 0 };
     /* combinations (v0.9.1, maintainer 2026-11-28): the main menu's RECOMP OPTIONS shows the NEW FEATURE! pop-up once
@@ -565,7 +636,7 @@ static void open_vpage(int vp)
 {
     controls_sync();
     if (vp == VP_MAPPING)
-        build_mapping_page();   /* its controller lines follow CONTROLLER (MODERN or CUSTOM) */
+        build_mapping_page();   /* CUSTOM's functions by situation (issue #12) */
     g_cur_of[g_vp] = g_cur;
     g_vp = vp;
     g_cur = 0;
@@ -641,7 +712,16 @@ static void page_defaults(X86Ctx *ctx)
         return;
     const mline *l = &pg->l[g_cur];
     switch (l->kind) {
-    case L_OPT: opt_set(l->arg, opt_default(l->arg)); if (l->arg == OPT_CONTROL_SCHEME) controls_sync(); break;
+    case L_OPT:
+        if (dn_custom_line(l)) {   /* DAY / NIGHT CUSTOM: Y = OFF (maintainer 2026-11-28) */
+            g_dn_edit = 0;
+            opt_set(l->arg, 0);
+            break;
+        }
+        opt_set(l->arg, opt_default(l->arg));
+        if (l->arg == OPT_CONTROL_SCHEME)
+            controls_sync();
+        break;
     case L_VOL: vol_set(ctx, l->arg, 127); break;
     case L_CHEAT: if (cheat_on(l->arg) != g_cheats[l->arg].def) cheat_set(l->arg, g_cheats[l->arg].def); break;
     case L_SHPARAM: gta2_shader_param_reset(l->arg); break;   /* Y: the preset's value */
@@ -756,15 +836,20 @@ static void change(X86Ctx *ctx, const mline *l, int d)
             last = now;
             uint32_t held = now - start;
             int step = held > 6000 ? 60 : held > 4000 ? 15 : held > 2000 ? 5 : 1;
-            int v = opt_get(l->arg) + d * step;
-            if (step > 1)
+            /* the DAY / NIGHT lengths: index 0 = OFF, 1 = 0 s, k = k-1 s - counted in seconds for the round numbers */
+            int sh = l->arg >= OPT_DAY_SECS && l->arg <= OPT_SUNRISE_SECS ? 1 : 0;
+            int v = opt_get(l->arg) - sh + d * step;
+            if (step > 1 && v > 0)
                 v = v / step * step + (d < 0 && v % step ? step : 0);   /* on round numbers */
+            v += sh;
             opt_set(l->arg, v < 0 ? 0 : v >= n ? n - 1 : v);
             break;
         }
         opt_set(l->arg, (opt_get(l->arg) + d + n) % n);
         if (l->arg == OPT_CONTROL_SCHEME)
             controls_sync();
+        if (l->arg == OPT_MOVEMENT && opt_get(OPT_CONTROL_SCHEME) != SCHEME_CUSTOM)
+            opt_set(OPT_CONTROL_SCHEME, SCHEME_CUSTOM), controls_sync();   /* CUSTOM's own: it switches to CUSTOM */
         if (l->arg == OPT_SPRINT_BAR_X || l->arg == OPT_SPRINT_BAR_Y)
             g_bar_preview_ms = wr_time_ms();   /* the sample bar at the new place (sprint_bar_preview) */
         break;
@@ -867,9 +952,11 @@ static int poll_wait(X86Ctx *ctx)
         c = b;
     }
     if (c >= 0) {
-        /* MODERN keeps MODERN (its own button layout, issue #3); CLASSIC becomes CUSTOM as before */
-        if (gta2_bind_set_pad(g_wait, c) && opt_get(OPT_CONTROL_SCHEME) == SCHEME_CLASSIC)
-            opt_set(OPT_CONTROL_SCHEME, SCHEME_CUSTOM), controls_sync();
+        /* a binding is CUSTOM's (issue #12): CLASSIC / MODERN switch to it (gta2_bind_set_pad), with the walking
+         * of the scheme it came from */
+        int was = opt_get(OPT_CONTROL_SCHEME);
+        if (gta2_bind_set_pad(g_wait, c) && was != SCHEME_CUSTOM)
+            controls_sync();
         g_wait = -1;
         g_wait_first = -1;
         g_wait_hold = 1;   /* the menu ignores keys until everything is released */
@@ -914,6 +1001,19 @@ static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int 
     }
     const mpage *pg = &g_pages[g_vp];
     const mline *l = &pg->l[g_cur];
+    if (g_dn_edit && !dn_custom_line(l))
+        g_dn_edit = 0;
+    if (g_dn_edit && (esc || enter || left || right)) {   /* DAY / NIGHT CUSTOM: entering minutes, then seconds */
+        if (esc || enter) {
+            g_dn_edit = esc || g_dn_edit == 2 ? 0 : 2;
+            wr_wr32(FE_SOUND, esc || !g_dn_edit ? SND_BACK : SND_SELECT);
+        } else {
+            dn_step(l, right ? 1 : -1);
+        }
+        return;
+    }
+    if (up || down)
+        g_dn_edit = 0;
     if (esc && g_vp == VP_SHBROWSE && gta2_shader_browse_up()) {   /* B: a folder up */
         build_browse_page();
         g_cur = g_top = 0;
@@ -995,6 +1095,9 @@ static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int 
                 g_after_quit = 3;
             }
             pause_close(ctx, 0);
+        } else if (dn_custom_line(l)) {
+            g_dn_edit = 1;   /* the minutes first */
+            wr_wr32(FE_SOUND, SND_SELECT);
         } else if (l->kind == L_ACTION && l->arg == ACT_UNLOCK_AREAS) {
             call_this(ctx, FN_UNLOCK_ALL, wr_rd32(PROFILES_PTR), 0, NULL);
             wr_wr32(FE_SOUND, 9);   /* the game's "cheat accepted" sound */
@@ -1235,6 +1338,15 @@ void gta2_menu_draw(X86Ctx *ctx)
         put_text(ctx, "...", xl, Y_FIRST + VISIBLE * Y_STEP - 6, font, SCALE);
     if (g_vp == VP_SHADERS && gta2_shader_hint())
         put_text(ctx, gta2_shader_hint(), xl, Y_FIRST + 4 * Y_STEP, font, SCALE);
+    if (g_vp == VP_DAYNIGHT) {
+        const char *h0, *h1, *h2;   /* below the six lines: the day's length, then CUSTOM's two lines */
+        dn_hint(&h0, &h1, &h2);
+        put_text(ctx, h0, xl, Y_FIRST + (h1 ? 6 : 7) * Y_STEP, font, SCALE);
+        if (h1)
+            put_text(ctx, h1, xl, Y_FIRST + 7 * Y_STEP, font, SCALE);
+        if (h2)
+            put_text(ctx, h2, xl, Y_FIRST + 8 * Y_STEP, font, SCALE);
+    }
     if (g_vp == VP_LANG)
     {   /* two lines: one is too wide for the 4:3 page */
         put_text(ctx, "THE NEW LANGUAGE", xl, Y_FIRST + 3 * Y_STEP, font, SCALE);
@@ -1431,6 +1543,15 @@ void gta2_pause_draw(X86Ctx *ctx)
         put_text(ctx, "...", x0, y0 + VISIBLE * 24 - 6, P_FONT, 0x4000);
     if (g_vp == VP_SHADERS && gta2_shader_hint())
         put_text(ctx, gta2_shader_hint(), x0, y0 + pg->n * 24, P_FONT, 0x4000);
+    if (g_vp == VP_DAYNIGHT) {
+        const char *h0, *h1, *h2;
+        dn_hint(&h0, &h1, &h2);
+        put_text(ctx, h0, x0, y0 + (h1 ? 6 : 7) * 24, P_FONT, 0x4000);
+        if (h1)
+            put_text(ctx, h1, x0, y0 + 7 * 24, P_FONT, 0x4000);
+        if (h2)
+            put_text(ctx, h2, x0, y0 + 8 * 24, P_FONT, 0x4000);
+    }
     if (g_vp == VP_LANG)
     {
         put_text(ctx, "THE NEW LANGUAGE", x0, y0 + 3 * 24, P_FONT, 0x4000);

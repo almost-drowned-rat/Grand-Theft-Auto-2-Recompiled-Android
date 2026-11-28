@@ -36,16 +36,22 @@ static void on_start(uint32_t addr, uint32_t len, float vol, uint32_t rate)
         wr_pad_rumble(0.22f, 0.35f, 70);   /* minimal: a short soft bump */
         return;
     }
-    if (len != 61182 && len != 127022)
+    /* 2026-11-28 (maintainer: grenades and molotovs gave no rumble): the grenade's blast is its own sample (69790 bytes,
+     * ~3 s after the throw), and every blast - car, rocket, molotov, grenade - also plays a debris tail (105522 bytes);
+     * found with GTA2_SOUND_LOG firing every weapon. */
+    if (len != 61182 && len != 127022 && len != 69790 && len != 105522)
         return;
     if (!opt_get(OPT_RUMBLE) || vol <= 0.02f)
         return;
     static uint64_t last_ns;
     static float last_strength;
     uint64_t now = wr_time_ns();
-    float strength = vol > 1.0f ? 1.0f : vol;
+    float v = vol > 1.0f ? 1.0f : vol;
     if (len == 61182)
-        strength = strength / 0.62f > 1.0f ? 1.0f : strength / 0.62f;   /* the bang plays at 0.62 when close */
+        v = v / 0.62f > 1.0f ? 1.0f : v / 0.62f;   /* the bang plays at 0.62 when close */
+    /* a floor: the volume falls with the distance, and a thrown molotov / grenade lands far enough away that the plain
+     * volume (0.1-0.2) was too weak for a motor (or a phone's vibrator) to be felt */
+    float strength = 0.35f + 0.65f * v;
     if (now - last_ns < 400000000ull && strength <= last_strength)
         return;   /* bang + rumble of one blast: one pulse */
     last_ns = now;
@@ -53,6 +59,8 @@ static void on_start(uint32_t addr, uint32_t len, float vol, uint32_t rate)
     /* a hard thump that dies away: the heavy motor full, the light one half */
     uint32_t ms = (uint32_t)(250 + 450 * strength);
     blast_until_ns = now + (uint64_t)ms * 1000000ull;
+    if (log)
+        wr_log("rumble: blast len %u vol %.2f -> strength %.2f for %u ms", len, (double)vol, (double)strength, ms);
     wr_pad_rumble(strength, strength * 0.5f, ms);
 }
 

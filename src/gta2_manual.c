@@ -622,6 +622,73 @@ void sub_004A4C40(RECOMP_PARAMS)   /* the player's car control step (docs/re/gam
     ctx->r_eax = eax;
 }
 
+/* ---- ANALOGUE car physics: reverse, brake, wheel angle (issue #12; maverick-hunter's analog-physics-v2) ------------------
+ * The game only knows pedal down / up and steering left / right. These wrappers run the game's own function, then hold its
+ * result to the share the trigger / stick is pushed (gta2_feel.c): the reverse pedal (phys+0x60 while phys+0x94), the brake
+ * pressure (phys+0x64) with the brake force derived from it, and the wheel angle (phys+0x78). Thiscall on the physics
+ * object, no stack arguments. The player's own car only; 1.0 (nothing analogue pressed) leaves the game's value. */
+float gta2_feel_pedal_cap(int kind);
+float gta2_feel_steer_scale(void);
+
+static int analog_phys(uint32_t phys)
+{
+    if (!phys || !gta2_player_driving())
+        return 0;
+    uint32_t ped = gta2_player_ped(), car = ped && wr_mem_valid(ped, 0x170) ? wr_rd32(ped + 0x16C) : 0;
+    return car && wr_mem_valid(car, 0x60) && wr_rd32(car + 0x58) == phys && wr_mem_valid(phys, 0xB0);
+}
+
+extern void sub_0049E950_gen(RECOMP_PARAMS);
+void sub_0049E950(RECOMP_PARAMS)   /* the pedal ramp: forward 0049E790, reverse 0049E7C0 (phys+0x94), off 0049E7F0 */
+{
+    uint32_t phys = ctx->r_ecx;
+    sub_0049E950_gen(ctx, base);
+    uint32_t eax = ctx->r_eax;
+    if (analog_phys(phys) && wr_rd8(phys + 0x94) && !wr_rd8(phys + 0x93)) {   /* reverse only: forward = target speed */
+        float cap = gta2_feel_pedal_cap(1);
+        int32_t full = (int32_t)wr_rd32(0x66ABB0u), pedal = (int32_t)wr_rd32(phys + 0x60);
+        int32_t lim = (int32_t)((float)full * cap);
+        int32_t vx = (int32_t)wr_rd32(phys + 0x40), vy = (int32_t)wr_rd32(phys + 0x44);
+        if (cap < 1.0f && full > 0 && (vx || vy) && pedal > lim)   /* standing still it may pull away */
+            wr_wr32(phys + 0x60, (uint32_t)lim);
+    }
+    ctx->r_eax = eax;
+}
+
+extern void sub_0049E980_gen(RECOMP_PARAMS);
+void sub_0049E980(RECOMP_PARAMS)   /* the brake: pressure phys+0x64 (up to [0x66AD88]), force [0x66AC28] from it */
+{
+    uint32_t phys = ctx->r_ecx;
+    sub_0049E980_gen(ctx, base);
+    uint32_t eax = ctx->r_eax;
+    uint32_t st = analog_phys(phys) ? wr_rd32(phys + 0x98) : 0;
+    if (analog_phys(phys) && wr_rd8(phys + 0x91) && st != 7 && st != 8) {   /* (7 / 8: the game's other branch) */
+        float cap = gta2_feel_pedal_cap(2);
+        int32_t lim = (int32_t)((float)(int32_t)wr_rd32(0x66AD88u) * cap), pr = (int32_t)wr_rd32(phys + 0x64);
+        if (cap < 1.0f && pr > lim) {
+            wr_wr32(phys + 0x64, (uint32_t)lim);
+            uint32_t tbl = wr_rd32(0x66AB70u);   /* force = pressure x [[0x66AB70]+0x10], Q14 (0x0049E9C2) */
+            if (tbl && wr_mem_valid(tbl + 0x10, 4))
+                wr_wr32(0x66AC28u, (uint32_t)(int32_t)(((int64_t)lim * (int32_t)wr_rd32(tbl + 0x10)) >> 14));
+        }
+    }
+    ctx->r_eax = eax;
+}
+
+extern void sub_004A16B0_gen(RECOMP_PARAMS);
+void sub_004A16B0(RECOMP_PARAMS)   /* the wheel angle phys+0x78 from the direction byte phys+0xAD */
+{
+    uint32_t phys = ctx->r_ecx;
+    sub_004A16B0_gen(ctx, base);
+    uint32_t eax = ctx->r_eax;
+    float sc = gta2_feel_steer_scale();
+    if (sc < 1.0f && analog_phys(phys)) {
+        int32_t a = (int32_t)wr_rd32(phys + 0x78);
+        wr_wr32(phys + 0x78, (uint32_t)(int32_t)(((int64_t)a * (int32_t)(sc * 16384.0f)) >> 14));
+    }
+    ctx->r_eax = eax;
+}
+
 /* ---- the pause menu over the HUD ---------------------------------------------------------- */
 extern void sub_004CA440_gen(RECOMP_PARAMS);
 void sub_004CA440(RECOMP_PARAMS)   /* draws the HUD each frame (thiscall HUD) */

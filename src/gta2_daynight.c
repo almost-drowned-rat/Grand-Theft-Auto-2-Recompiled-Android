@@ -43,14 +43,26 @@ static const dnkey k_keys[] = {
 
 /* The four phases (maintainer 2026-11-28: DAY / NIGHT page, each one's length in real seconds) and the hours of the
  * keys above each one covers: DAY 08:00-17:00, SUNSET 17:00-21:00 (fade, held orange, fade), NIGHT 21:00-04:30,
- * SUNRISE 04:30-08:00. The clock walks the phases in that order, each at its own speed; a phase of 0 s is skipped
- * (only DAY > 0: always day). */
+ * SUNRISE 04:30-08:00. The clock walks the phases in that order, each at its own speed; an OFF phase is skipped
+ * (only DAY on: always day). A phase at 0 keeps the game in it for good, at the hour k_ph_hold (the held look). */
 static const double k_ph_from[4] = { 8.0, 17.0, 21.0, 4.5 }, k_ph_len[4] = { 9.0, 4.0, 7.5, 3.5 };
+static const double k_ph_hold[4] = { 12.0, 18.75, 0.0, 6.5 };
+
+/* the option's choice: 0 = OFF, 1 = 0 s (for good), k = k-1 s (gta2_options.c) */
+static int phase_forever(void)
+{
+    for (int i = 0; i < 4; i++)
+        if (opt_get(OPT_DAY_SECS + i) == 1)
+            return i;
+    return -1;
+}
 
 static void phase_secs(double s[4])
 {
-    for (int i = 0; i < 4; i++)
-        s[i] = (double)opt_get(OPT_DAY_SECS + i);
+    for (int i = 0; i < 4; i++) {
+        int c = opt_get(OPT_DAY_SECS + i);
+        s[i] = c <= 1 ? 0.0 : (double)(c - 1);
+    }
     static double test_minutes = -1;
     if (test_minutes < 0) {   /* GTA2_DAYNIGHT_MINUTES=<m>: a test day of m real minutes (e.g. 1), the same shares */
         const char *e = getenv("GTA2_DAYNIGHT_MINUTES");
@@ -78,11 +90,14 @@ static double secs_of_hour(double h, const double s[4])
 
 double gta2_daynight_hour(void)
 {
+    int keep = phase_forever();
+    if (keep >= 0)
+        return k_ph_hold[keep];
     double s[4];
     phase_secs(s);
     double cycle = s[0] + s[1] + s[2] + s[3];
     if (cycle <= 0)
-        return 12.0;   /* every phase 0: day */
+        return 12.0;   /* every phase OFF: day */
     static double start_h = -1;
     if (start_h < 0) {   /* GTA2_DAYNIGHT_START=<hour>: tests / screenshots at a fixed time of day */
         const char *e = getenv("GTA2_DAYNIGHT_START");

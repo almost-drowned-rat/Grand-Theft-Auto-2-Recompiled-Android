@@ -47,4 +47,9 @@ void gta2_feel_car_step(void);
  * held forward / back bytes (player+0x78 / +0x79), so the game's own gas / brake / reverse logic runs on them. */
 void gta2_feel_car_pre(void);
 
+/* issue #12: the share (0..1) the player's car may use this tick - kind 1 = the reverse pedal, 2 = the brake pressure
+ * (the forward gas is the target speed, kind 0 = 1.0) - and the scale of the wheel angle; 1.0 = the game's own */
+float gta2_feel_pedal_cap(int kind);
+float gta2_feel_steer_scale(void);
+
 #endif

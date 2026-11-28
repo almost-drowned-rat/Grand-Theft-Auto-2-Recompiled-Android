@@ -272,15 +272,22 @@ static void mbind_load(void)
     }
 }
 
-/* the MODERN function on button c in this situation (on foot / in a car), -1 none */
+/* issue #12 (maintainer 2026-11-28): the button function i is on in play - CUSTOM's own (g_mbind: the CUSTOM MAPPING
+ * page, PROFILE 1-3), MODERN's fixed layout (the defaults) otherwise */
+static int mb(int i)
+{
+    mbind_load();
+    return i < 0 || i >= MS_N ? -1 : SCHEME_IS(SCHEME_CUSTOM) ? g_mbind[i] : k_mslot[i].ctl;
+}
+
+/* the function on button c in this situation (on foot / in a car), -1 none */
 static int modern_slot(int c, int driving)
 {
     if (c < 0)
         return -1;
-    mbind_load();
     int ctx = driving ? CTX_CAR : CTX_FOOT;
     for (int i = 0; i < MS_N; i++)
-        if (g_mbind[i] == c && (k_mslot[i].ctx & ctx))
+        if (mb(i) == c && (k_mslot[i].ctx & ctx))
             return i;
     return -1;
 }
@@ -330,22 +337,23 @@ static int modern_act(int c, int driving)
         return mslot_act(s);
     if (modern_button(c))
         return -1;
+    if (!driving && !SCHEME_MODERNISH())   /* CUSTOM, MOVEMENT CLASSIC: on foot the stick / d-pad as in CLASSIC */
+        switch (c) {
+        case WR_PAD_DPAD_UP: case WR_PAD_LEFT_STICK_UP: case WR_PAD_DPAD_DOWN: case WR_PAD_LEFT_STICK_DOWN:
+        case WR_PAD_DPAD_LEFT: case WR_PAD_LEFT_STICK_LEFT: case WR_PAD_DPAD_RIGHT: case WR_PAD_LEFT_STICK_RIGHT:
+            return pad_action(c);
+        default: break;
+        }
     return modern_action(c, driving);
 }
 
-static int modern_fn_button(int slot)   /* the button a MODERN function is on (-1 none) */
-{
-    mbind_load();
-    return slot >= 0 && slot < MS_N ? g_mbind[slot] : -1;
-}
+static int modern_fn_button(int slot) { return mb(slot); }   /* the button a function is on in play (-1 none) */
 
 static uint8_t g_dik[ACT_N];
 static uint32_t g_dik_time;
 
-/* ---- CUSTOM (maintainer 2026-11-26): every function on a button of the
- * player's choice, one button per function; the left stick always acts
- * as the d-pad. Kept in settings.ini as pad_bind_<n> = control number. The
- * keyboard's bindings are the game's own (registry Control\0..11). */
+/* ---- the keyboard's lines under KEYBOARD CLASSIC: the game's own keys (registry Control\0..11) + SPRINT and the
+ * camera. (Until issue #12 the controller's CUSTOM used this list too, pad_bind_<n>: gone, CUSTOM is by function.) */
 static const struct { const char *label; int act; } k_fn[GTA2_BIND_N] = {
     { "FORWARD", ACT_UP }, { "BACKWARD", ACT_DOWN }, { "LEFT", ACT_LEFT }, { "RIGHT", ACT_RIGHT },
     { "ATTACK", ACT_ATTACK }, { "ENTER / EXIT", ACT_ENTER }, { "JUMP / HANDBRAKE", ACT_JUMP },
@@ -354,34 +362,12 @@ static const struct { const char *label; int act; } k_fn[GTA2_BIND_N] = {
     { "RADIO NEXT", ACT_RADIO_NEXT }, { "RADIO PREVIOUS", ACT_RADIO_PREV }, { "MENU", ACT_ESCAPE },
     { "CAMERA", ACT_CAMERA }, { "ZOOM IN", ACT_ZOOM_IN }, { "ZOOM OUT", ACT_ZOOM_OUT },
 };
-static const int k_bind_default[GTA2_BIND_N] = {
-    WR_PAD_DPAD_UP, WR_PAD_DPAD_DOWN, WR_PAD_DPAD_LEFT, WR_PAD_DPAD_RIGHT, WR_PAD_WEST, WR_PAD_SOUTH,
-    WR_PAD_EAST, WR_PAD_LB, WR_PAD_RB, WR_PAD_NORTH, WR_PAD_LT, WR_PAD_RSTICK, WR_PAD_LSTICK,
-    WR_PAD_RIGHT_STICK_RIGHT, WR_PAD_RIGHT_STICK_LEFT, WR_PAD_START,
-    -1, -1, -1,   /* the camera: on no button until the player wants it */
-};
 #define BIND_CAM0 16   /* CAMERA, ZOOM IN, ZOOM OUT in k_fn */
-static int pad_ctl_ok(int c) { return c >= 0 && c < WR_PAD_N; }
-static int g_bind[GTA2_BIND_N];
-static int g_bind_loaded;
-
-static void bind_load(void)
-{
-    if (g_bind_loaded)
-        return;
-    g_bind_loaded = 1;
-    for (int i = 0; i < GTA2_BIND_N; i++) {
-        char key[24];
-        pkey(key, sizeof key, "pad_bind", i);
-        int c = stock() ? k_bind_default[i] : wr_settings_get_int(key, k_bind_default[i]);
-        g_bind[i] = pad_ctl_ok(c) || c == -1 || combo_valid(c, pad_ctl_ok) ? c : k_bind_default[i];   /* -1: on no button */
-    }
-}
-
 #define BIND_SPRINT 12      /* the same index on both devices */
 #define KEY_SPRINT_DEFAULT 0x2A   /* Left Shift: unused by the game */
 
-static int pad_modern(int keyboard) { return !keyboard && SCHEME_MODERNISH(); }
+/* CUSTOM MAPPING's controller lines: always the functions by situation (issue #12); a binding makes CONTROLLER CUSTOM */
+static int pad_modern(int keyboard) { return !keyboard; }
 
 /* ---- KEYBOARD MODERN's own mapping (maintainer 2026-11-27: "the full custom mapping layout for the keyboard
  * too", the MODERN layout by situation): every MODERN function (k_mslot: ON FOOT / IN A CAR / CAMERA) on a key of
@@ -450,7 +436,7 @@ static int kb_act(int i) { return i < ACT_N ? i : i == BIND_SPRINT ? BIND_SPRINT
 
 int gta2_bind_count(int keyboard)
 {
-    return kb_modern(keyboard) ? KS_N : keyboard ? KB_N : pad_modern(0) ? MS_N : GTA2_BIND_N;
+    return kb_modern(keyboard) ? KS_N : keyboard ? KB_N : MS_N;
 }
 const char *gta2_bind_label(int keyboard, int i)
 {
@@ -458,9 +444,7 @@ const char *gta2_bind_label(int keyboard, int i)
         return kslot_label(i);
     if (pad_modern(keyboard))
         return i >= 0 && i < MS_N ? k_mslot[i].label : "";
-    if (keyboard)
-        return i >= 0 && i < KB_N ? k_fn[kb_fn(i)].label : "";
-    return i >= 0 && i < GTA2_BIND_N ? k_fn[i].label : "";
+    return i >= 0 && i < KB_N ? k_fn[kb_fn(i)].label : "";
 }
 
 static int is_cam_act(int a) { return a == ACT_CAMERA || a == ACT_ZOOM_IN || a == ACT_ZOOM_OUT; }
@@ -476,14 +460,6 @@ static const bind_row k_rows_modern[] = {
     H("IN A CAR"), B(MC_GAS), B(MC_BRAKE), B(MC_HB), B(MC_ATTACK), B(MC_EXIT), B(MC_PREV), B(MC_NEXT),
     B(MC_SP1), B(MC_SP2), B(MC_SP3), B(MC_RADIO_NEXT), B(MC_RADIO_PREV), H(""),
     H("CAMERA"), B(MK_CAMERA), B(MK_ZIN), B(MK_ZOUT),
-};
-static const bind_row k_rows_custom[] = {   /* k_fn indices */
-    H("MOVE"), B(0), B(1), B(2), B(3), H(""),
-    H("ACTIONS"), B(4), B(5), B(6), B(12), H(""),
-    H("WEAPONS"), B(7), B(8), H(""),
-    H("SPECIAL"), B(9), B(10), B(11), H(""),
-    H("RADIO + MENU"), B(13), B(14), B(15), H(""),
-    H("CAMERA"), B(16), B(17), B(18),
 };
 static const bind_row k_rows_kmodern[] = {   /* KEYBOARD MODERN (kslot) */
     H("MOVE"), B(KM_UP), B(KM_DOWN), B(KM_LEFT), B(KM_RIGHT), H(""),
@@ -514,12 +490,8 @@ static const bind_row *bind_rows(int keyboard, int *n)
         *n = (int)(sizeof k_rows_keys / sizeof k_rows_keys[0]);
         return k_rows_keys;
     }
-    if (SCHEME_MODERNISH()) {
-        *n = (int)(sizeof k_rows_modern / sizeof k_rows_modern[0]);
-        return k_rows_modern;
-    }
-    *n = (int)(sizeof k_rows_custom / sizeof k_rows_custom[0]);
-    return k_rows_custom;
+    *n = (int)(sizeof k_rows_modern / sizeof k_rows_modern[0]);
+    return k_rows_modern;
 }
 
 int gta2_bind_rows(int keyboard)
@@ -564,7 +536,6 @@ static uint8_t key_of(int act)
 
 void gta2_bind_value(int keyboard, int i, char *out, size_t cap)
 {
-    bind_load();
     int c = -1;
     if (kb_modern(keyboard)) {
         kbind_load();
@@ -583,27 +554,29 @@ void gta2_bind_value(int keyboard, int i, char *out, size_t cap)
             snprintf(out, cap, "-");
         return;
     }
-    if (pad_modern(0)) {
-        mbind_load();
-        c = i >= 0 && i < MS_N ? g_mbind[i] : -1;
-    } else
-        c = i >= 0 && i < GTA2_BIND_N ? g_bind[i] : -1;
+    mbind_load();   /* CUSTOM's own, whatever CONTROLLER is now */
+    c = i >= 0 && i < MS_N ? g_mbind[i] : -1;
     bind_name(c, out, cap);
 }
 
-/* a pad control for function i; the function that had it gets i's old one. With CONTROLLER MODERN: MODERN's
- * slot i (only MODERN's buttons; a stick, the d-pad or START is refused). Returns 0 if refused. */
+/* a pad control for CUSTOM's function i (the functions by situation; a stick, the d-pad or START is refused); the
+ * function that had it in the same situation gets i's old one. CLASSIC / MODERN switch to CUSTOM, walking as they
+ * did (MOVEMENT). Returns 0 if refused. */
 int gta2_bind_set_pad(int i, int control)
 {
     char key[24];
     if (stock())
         return 0;   /* STOCK stays as it is */
-    if (pad_modern(0)) {
+    {
         if (i < 0 || i >= MS_N || control < 0 || !mslot_takes(control))
             return 0;
         int base = combo_btn(control);
         if ((is_rstick(base) || is_lstick_ud(base)) && k_mslot[i].ctx != CTX_CAR)
             return 0;   /* the sticks only for IN A CAR functions (on foot they walk / aim) */
+        if (!SCHEME_IS(SCHEME_CUSTOM)) {
+            opt_set(OPT_MOVEMENT, SCHEME_IS(SCHEME_MODERN) ? 1 : 0);
+            opt_set(OPT_CONTROL_SCHEME, SCHEME_CUSTOM);
+        }
         mbind_load();
         /* the function that had this button in the same situation gets i's old one (on foot and in a
          * car are apart; the camera counts for both) */
@@ -618,17 +591,6 @@ int gta2_bind_set_pad(int i, int control)
         wr_settings_set_int(key, control);
         return 1;
     }
-    bind_load();
-    for (int j = 0; j < GTA2_BIND_N; j++)
-        if (j != i && g_bind[j] == control) {
-            g_bind[j] = g_bind[i];
-            pkey(key, sizeof key, "pad_bind", j);
-            wr_settings_set_int(key, g_bind[j]);
-        }
-    g_bind[i] = control;
-    pkey(key, sizeof key, "pad_bind", i);
-    wr_settings_set_int(key, control);
-    return 1;
 }
 
 /* store a key for act (a game action: registry Control\<act>; SPRINT / camera: settings.ini) */
@@ -708,22 +670,12 @@ void gta2_bind_defaults(int keyboard)
         g_dik_time = 0;
         return;
     }
-    if (pad_modern(0)) {   /* MODERN's own layout */
-        mbind_load();
-        for (int i = 0; i < MS_N; i++) {
-            char key[24];
-            pkey(key, sizeof key, "mbind", i);
-            g_mbind[i] = k_mslot[i].ctl;
-            wr_settings_set_int(key, g_mbind[i]);
-        }
-        return;
-    }
-    bind_load();
-    for (int i = 0; i < GTA2_BIND_N; i++) {
+    mbind_load();   /* CUSTOM's own: back to MODERN's layout */
+    for (int i = 0; i < MS_N; i++) {
         char key[24];
-        pkey(key, sizeof key, "pad_bind", i);
-        g_bind[i] = k_bind_default[i];
-        wr_settings_set_int(key, g_bind[i]);
+        pkey(key, sizeof key, "mbind", i);
+        g_mbind[i] = k_mslot[i].ctl;
+        wr_settings_set_int(key, g_mbind[i]);
     }
 }
 
@@ -759,27 +711,14 @@ void gta2_bind_default_one(int keyboard, int i)
         g_dik_time = 0;
         return;
     }
-    if (pad_modern(0)) {
-        if (i < 0 || i >= MS_N)
-            return;
-        if (k_mslot[i].ctl >= 0)
-            gta2_bind_set_pad(i, k_mslot[i].ctl);
-        else {
-            mbind_load();
-            g_mbind[i] = -1;
-            pkey(key, sizeof key, "mbind", i);
-            wr_settings_set_int(key, -1);
-        }
+    if (i < 0 || i >= MS_N)
         return;
-    }
-    if (i < 0 || i >= GTA2_BIND_N)
-        return;
-    if (k_bind_default[i] >= 0)
-        gta2_bind_set_pad(i, k_bind_default[i]);
+    if (k_mslot[i].ctl >= 0)
+        gta2_bind_set_pad(i, k_mslot[i].ctl);
     else {
-        bind_load();
-        g_bind[i] = -1;
-        pkey(key, sizeof key, "pad_bind", i);
+        mbind_load();
+        g_mbind[i] = -1;
+        pkey(key, sizeof key, "mbind", i);
         wr_settings_set_int(key, -1);
     }
 }
@@ -808,27 +747,10 @@ void gta2_bind_profile_set(int p)
         int v = p == 0 ? k_default_dik[i] : wr_settings_get_int(key, k_default_dik[i]);
         wr_reg_set_dword(k, name, (uint32_t)(v > 0 && v < 256 ? v : k_default_dik[i]));
     }
-    g_bind_loaded = 0;
     g_mbind_loaded = 0;
     g_kbind_loaded = 0;
     g_dik_time = 0;
     wr_log("controls: profile %s", p ? (p == 1 ? "1" : p == 2 ? "2" : "3") : "STOCK");
-}
-
-static int custom_action(int c)
-{
-    bind_load();
-    switch (c) {   /* the stick as the d-pad */
-    case WR_PAD_LEFT_STICK_UP: c = WR_PAD_DPAD_UP; break;
-    case WR_PAD_LEFT_STICK_DOWN: c = WR_PAD_DPAD_DOWN; break;
-    case WR_PAD_LEFT_STICK_LEFT: c = WR_PAD_DPAD_LEFT; break;
-    case WR_PAD_LEFT_STICK_RIGHT: c = WR_PAD_DPAD_RIGHT; break;
-    default: break;
-    }
-    for (int i = 0; i < GTA2_BIND_N; i++)
-        if (g_bind[i] == c)
-            return k_fn[i].act;
-    return -1;
 }
 
 /* ---- the combinations in play (see COMBO_BASE). At most once per millisecond, from map, the DIK hook and the
@@ -850,20 +772,11 @@ static int in_play(void)
 /* binding k of the current scheme in this situation: its value (-1 none) and game action; 0 = no such k */
 static int scheme_bind(int k, int driving, int *v, int *act)
 {
-    if (SCHEME_MODERNISH()) {
+    if (SCHEME_SLOTS()) {
         if (k >= MS_N)
             return 0;
-        mbind_load();
-        *v = (k_mslot[k].ctx & (driving ? CTX_CAR : CTX_FOOT)) ? g_mbind[k] : -1;
+        *v = (k_mslot[k].ctx & (driving ? CTX_CAR : CTX_FOOT)) ? mb(k) : -1;
         *act = mslot_act(k);
-        return 1;
-    }
-    if (SCHEME_IS(SCHEME_CUSTOM)) {
-        if (k >= GTA2_BIND_N)
-            return 0;
-        bind_load();
-        *v = g_bind[k];
-        *act = k_fn[k].act;
         return 1;
     }
     return 0;   /* CLASSIC: fixed, no combinations */
@@ -953,7 +866,7 @@ static void combo_tap_keys(uint8_t st[256])
     if (g_tap_ctl < 0 || !in_play())
         return;
     int driving = gta2_player_driving();
-    int a = SCHEME_MODERNISH() ? modern_act(g_tap_ctl, driving) : SCHEME_IS(SCHEME_CUSTOM) ? custom_action(g_tap_ctl) : -1;
+    int a = SCHEME_SLOTS() ? modern_act(g_tap_ctl, driving) : -1;
     uint8_t dik = a >= 0 ? act_dik(a) : 0;
     if (dik)
         st[dik] = 0x80;
@@ -972,7 +885,7 @@ static uint8_t map(int control)
     if (a == -2)
         a = extra_act(control, driving);   /* analogue pedals, CAMERA PAN, TURRET AIM: every scheme */
     if (a == -2)
-        a = SCHEME_MODERNISH() ? modern_act(control, driving) : SCHEME_IS(SCHEME_CUSTOM) ? custom_action(control) : pad_action(control);
+        a = SCHEME_SLOTS() ? modern_act(control, driving) : pad_action(control);
     return a < 0 ? 0 : act_dik(a);
 }
 
@@ -1008,15 +921,10 @@ void gta2_input_register(void) { wr_pad_set_map(map); }
 /* the pad button of a camera function under the current CONTROLLER scheme, -1 none */
 static int cam_pad_button(int act)
 {
-    if (SCHEME_MODERNISH()) {
-        mbind_load();   /* (a brake on L2 moves CAMERA to the brake's old button: one function per button) */
+    if (SCHEME_SLOTS())   /* (a brake on L2 moves CAMERA to the brake's old button: one function per button) */
         for (int i = 0; i < MS_N; i++)
             if (k_mslot[i].act == act)
-                return g_mbind[i];
-    } else if (SCHEME_IS(SCHEME_CUSTOM)) {
-        bind_load();
-        return g_bind[BIND_CAM0 + (act - ACT_CAMERA)];
-    }
+                return mb(i);
     return -1;
 }
 
@@ -1056,8 +964,7 @@ int gta2_sprint_pressed(void)
     wr_keys_keyboard_dik(kb);
     if (kb_custom() ? kdown(kb, MF_SPRINT) : (kb[key_of(BIND_SPRINT)] & 0x80) != 0)
         return 1;   /* KEYBOARD CUSTOM: its SPRINT key; else the keyboard's sprint key (Left Shift) */
-    bind_load();
-    int ctl = SCHEME_MODERNISH() ? modern_fn_button(MF_SPRINT) : SCHEME_IS(SCHEME_CUSTOM) ? g_bind[BIND_SPRINT] : WR_PAD_LSTICK;
+    int ctl = SCHEME_SLOTS() ? modern_fn_button(MF_SPRINT) : WR_PAD_LSTICK;
     return bind_down(ctl);
 }
 
@@ -1069,12 +976,9 @@ int gta2_pan_held(void)
     if (!opt_get(OPT_CAMERA_PAN) || wr_rd32(0x00673E2Cu) || gta2_pause_open())
         return 0;
     int c;
-    if (SCHEME_MODERNISH())
+    if (SCHEME_SLOTS())
         c = modern_fn_button(gta2_player_driving() ? MC_SP2 : MF_SP2);
-    else if (SCHEME_IS(SCHEME_CUSTOM)) {
-        bind_load();
-        c = g_bind[10];   /* SPECIAL 2 */
-    } else
+    else
         c = WR_PAD_LT;    /* CLASSIC: special 2 on L2 */
     return bind_down(c);
 }
@@ -1086,7 +990,7 @@ int gta2_punch_pressed(void)
 {
     if (!opt_get(OPT_PUNCH) || wr_rd32(0x00673E2Cu) || gta2_pause_open() || gta2_player_driving())
         return 0;
-    if (SCHEME_MODERNISH()) {
+    if (SCHEME_SLOTS()) {
         if (bind_down(modern_fn_button(MF_PUNCH)))
             return 1;
     }
@@ -1108,28 +1012,13 @@ static int stick_of(int v, int dpad, int lstick, int rstick)
 {
     return v == dpad || v == lstick ? 1 : v == rstick ? 2 : 0;
 }
-int gta2_steer_stick(void)
-{
-    if (!SCHEME_IS(SCHEME_CUSTOM))
-        return 1;
-    bind_load();
-    int l = stick_of(g_bind[2], WR_PAD_DPAD_LEFT, WR_PAD_LEFT_STICK_LEFT, WR_PAD_RIGHT_STICK_LEFT);
-    int r = stick_of(g_bind[3], WR_PAD_DPAD_RIGHT, WR_PAD_LEFT_STICK_RIGHT, WR_PAD_RIGHT_STICK_RIGHT);
-    return l == r ? l : 0;   /* both sides on the same stick */
-}
+int gta2_steer_stick(void) { return 1; }   /* every scheme steers on the left stick (CUSTOM's own list: issue #12) */
 static int pedal_stick(int up)
 {
-    if (SCHEME_MODERNISH()) {
-        mbind_load();
-        int v = g_mbind[up ? MC_GAS : MC_BRAKE];
+    if (SCHEME_SLOTS()) {
+        int v = mb(up ? MC_GAS : MC_BRAKE);
         return up ? stick_of(v, -2, WR_PAD_LEFT_STICK_UP, WR_PAD_RIGHT_STICK_UP)
                   : stick_of(v, -2, WR_PAD_LEFT_STICK_DOWN, WR_PAD_RIGHT_STICK_DOWN);
-    }
-    if (SCHEME_IS(SCHEME_CUSTOM)) {
-        bind_load();
-        int v = g_bind[up ? 0 : 1];   /* FORWARD / BACKWARD = gas / brake in a car */
-        return up ? stick_of(v, WR_PAD_DPAD_UP, WR_PAD_LEFT_STICK_UP, WR_PAD_RIGHT_STICK_UP)
-                  : stick_of(v, WR_PAD_DPAD_DOWN, WR_PAD_LEFT_STICK_DOWN, WR_PAD_RIGHT_STICK_DOWN);
     }
     return 1;
 }
@@ -1150,28 +1039,12 @@ int gta2_brake_analogue(void) { return pedal_analogue(0); }
 /* analogue pedals (PR #7): gas mapped to R2 / brake to L2 in the current scheme */
 int gta2_gas_on_rt(void)
 {
-    if (SCHEME_MODERNISH()) {
-        mbind_load();
-        return g_mbind[MC_GAS] == WR_PAD_RT;
-    }
-    if (SCHEME_IS(SCHEME_CUSTOM)) {
-        bind_load();
-        return g_bind[0] == WR_PAD_RT;   /* FORWARD = the gas in a car */
-    }
-    return 0;
+    return SCHEME_SLOTS() && mb(MC_GAS) == WR_PAD_RT;
 }
 
 int gta2_brake_on_lt(void)
 {
-    if (SCHEME_MODERNISH()) {
-        mbind_load();
-        return g_mbind[MC_BRAKE] == WR_PAD_LT;
-    }
-    if (SCHEME_IS(SCHEME_CUSTOM)) {
-        bind_load();
-        return g_bind[1] == WR_PAD_LT;   /* BACKWARD = brake / reverse */
-    }
-    return 0;
+    return SCHEME_SLOTS() && mb(MC_BRAKE) == WR_PAD_LT;
 }
 
 /* ---- KEYBOARD schemes (maintainer 2026-11-26) -----------------------------------------------
@@ -1442,15 +1315,6 @@ static void to_pad_keys(const char *s, char *out, size_t cap)
         snprintf(out, cap, "-");
 }
 
-static int bind_of_act(int act)
-{
-    for (int i = 0; i < GTA2_BIND_N; i++)
-        if (k_fn[i].act == act || (act == BIND_SPRINT && i == BIND_SPRINT))
-            return i;
-    return -1;
-}
-
-
 void gta2_overview_value(int i, char *out, size_t cap)
 {
     out[0] = 0;
@@ -1464,16 +1328,14 @@ void gta2_overview_value(int i, char *out, size_t cap)
         snprintf(out, cap, "%s   |   %s", pad, key);
         return;
     }
-    if (SCHEME_IS(SCHEME_CUSTOM) && r->act >= 0 && bind_of_act(r->act) >= 0)
-        gta2_bind_value(0, bind_of_act(r->act), pad, sizeof pad);
-    else if (SCHEME_IS(SCHEME_CUSTOM) && r->act == -6) {
-        char p1[40], p2[40];
-        bind_name(g_bind[14], p1, sizeof p1);
-        bind_name(g_bind[13], p2, sizeof p2);
-        snprintf(pad, sizeof pad, "%s %s", p1, p2);
-    } else if (SCHEME_MODERNISH() && r->ms)   /* MODERN: the button its function is on */
+    if (SCHEME_SLOTS() && r->ms)   /* MODERN / CUSTOM: the button its function is on */
         bind_name(modern_fn_button(r->ms - 1), pad, sizeof pad);
-    else if (SCHEME_MODERNISH())
+    else if (SCHEME_SLOTS() && r->act == -6 && (mb(MC_RADIO_PREV) >= 0 || mb(MC_RADIO_NEXT) >= 0)) {
+        char p1[40], p2[40];   /* RADIO on buttons of the player's (else the right stick) */
+        bind_name(mb(MC_RADIO_PREV), p1, sizeof p1);
+        bind_name(mb(MC_RADIO_NEXT), p2, sizeof p2);
+        snprintf(pad, sizeof pad, "%s %s", p1, p2);
+    } else if (SCHEME_MODERNISH())   /* walking / aiming / steering: as the scheme (CUSTOM: its MOVEMENT) walks */
         snprintf(pad, sizeof pad, "%s", r->modern);
     else
         snprintf(pad, sizeof pad, "%s", r->classic);
@@ -1528,21 +1390,11 @@ static const char *act_name(int a, int driving)
 static int control_act(int c, int driving)
 {
     if (opt_get(OPT_SPRINT) && !driving) {   /* SPRINT's button (gta2_sprint_pressed) */
-        bind_load();
-        int sp = SCHEME_MODERNISH() ? modern_fn_button(MF_SPRINT) : SCHEME_IS(SCHEME_CUSTOM) ? g_bind[BIND_SPRINT] : WR_PAD_LSTICK;
+        int sp = SCHEME_SLOTS() ? modern_fn_button(MF_SPRINT) : WR_PAD_LSTICK;
         if (c == sp)
             return ACT_SPRINT;
     }
-    if (SCHEME_MODERNISH())
-        return modern_act(c, driving);
-    if (SCHEME_IS(SCHEME_CUSTOM)) {
-        bind_load();
-        for (int i = 0; i < GTA2_BIND_N; i++)
-            if (g_bind[i] == c && i != BIND_SPRINT)
-                return k_fn[i].act;
-        return -1;
-    }
-    return pad_action(c);
+    return SCHEME_SLOTS() ? modern_act(c, driving) : pad_action(c);
 }
 
 void gta2_pad_function(int id, int driving, char *out, size_t cap)

@@ -21,8 +21,8 @@ compiled **on your device** once, and then it plays - with a gamepad, a handheld
 
 ## Status
 
-**v0.6.1** - based on
-[Grand Theft Auto 2 Recompiled v0.9.1](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v0.9.1)
+**v0.6.2** - based on
+[Grand Theft Auto 2 Recompiled v0.9.2](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v0.9.2)
 (Windows / Linux). Download the APK from
 [Releases](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android/releases) and install it
 (Android 10+, arm64). It is signed with the project's own key - every later update installs over it and keeps your
@@ -34,6 +34,13 @@ To get updates automatically, add this repository to [Obtainium](https://github.
 | Device | Chip / GPU | Driver | Result |
 |---|---|---|---|
 | AYN Odin 2 Portal (Android 13) | Snapdragon 8 Gen 2 / Adreno 740 | system driver | runs; first start about 4 minutes |
+
+## Known issues
+
+- **Falling under the street:** now and then the player drops below the street. Down there you can turn but not walk;
+  jumping still moves you. The trigger is not known yet and it could not be reproduced on purpose. If it happens to
+  you, please open an issue and attach the log (BACK > Settings > Export log; it records the moment of the drop as
+  `fall:` lines). Any hint on how to make it happen again is very welcome.
 
 ## Requirements
 
