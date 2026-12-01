@@ -143,6 +143,13 @@ Targets: Windows, Linux, Android. Renderer: Vulkan 1.1 baseline. Toolkit: winrec
 - [x] Issue #12: analogue brake, reverse and wheel angle through the car physics (maverick-hunter's analog-physics-v2)
 - [x] Fall watch: `fall:` lines in the log when the player drops a block on foot (falling under the street: known issue)
 
+## v0.9.3 (maintainer 2026-12-01)
+- [x] Issue #16: LOAD GAME (save anywhere) puts the player back on the saved spot - the game's spawn moved him to a
+      block centre, sometimes the next block, at the old height: air at ramps, the player fell under the city
+- [x] Issue #16: air rescue (on foot, still on air or below level 0 -> last safe spot); SAVE GAME refused on air
+      ("SAVING BLOCKED, BECAUSE IN NON PLAYABLE AREA")
+- [x] Issue #15: a mission script asking for a ped with neither car nor body no longer crashes (sub_00434B80)
+
 ## Planned — Mod support with code (maintainer 2026-11-28)
 - [ ] Mods that bring their own code: a plugin interface (C) for mods/<name>/ (mod.ini + plugin.dll / .so), the game
       loads them and lists them with their options under RECOMP OPTIONS > MODS - so features such as the analogue

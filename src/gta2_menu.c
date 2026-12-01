@@ -75,7 +75,7 @@ enum { L_PAGE, L_OPT, L_VOL, L_CHEAT, L_LANG, L_ACTION, L_BACK, L_DEVICE, L_BIND
        L_HEAD /* a heading or an empty line: not chosen, the cursor passes over it */,
        L_SAVE /* SAVE GAME (issue #6): its value is why not, if a save is refused now */ };
 enum { ACT_UNLOCK_AREAS = 1, ACT_RESTART_NOW, ACT_RESTART_LATER, ACT_EXIT_NO, ACT_EXIT_YES, ACT_RESUME, ACT_QUIT_YES,
-       ACT_RESTART_YES, ACT_NO, ACT_QUITPROG_YES, ACT_TEST_PICTURE };
+       ACT_RESTART_YES, ACT_NO, ACT_QUITPROG_YES, ACT_TEST_PICTURE, ACT_DEBUG_SINK, ACT_DEBUG_BACK };
 enum { VOL_MUSIC, VOL_SFX };
 enum { HOST_FRONTEND, HOST_PAUSE };
 static int g_host = HOST_FRONTEND;   /* where the menu is drawn: the frontend's page 12 or the pause menu */
@@ -135,7 +135,7 @@ static const mline l_perf[] = {
     { NULL, L_OPT, OPT_VSYNC }, { NULL, L_OPT, OPT_PERF_FPS }, { NULL, L_OPT, OPT_PERF_FRAMETIME },
     { NULL, L_OPT, OPT_PERF_SPEED },
 };
-static mline l_cheats[N_CHEATS + 2];
+static mline l_cheats[N_CHEATS + 4];
 static mline l_controls[8];   /* built by controls_sync */
 /* ENHANCEMENTS > ANALOGUE STEERING (PR #7's car steering, maintainer 2026-11-28: a switch with his choices) */
 static const mline l_analogue[] = {   /* ENHANCEMENTS > ANALOGUE (v0.9.1): steering, pedals, walking */
@@ -627,6 +627,10 @@ static void build_cheat_page(void)
             l_cheats[n++] = (mline){ NULL, L_OPT, OPT_ENDLESS_SPRINT };
     }
     l_cheats[n++] = (mline){ "UNLOCK ALL AREAS", L_ACTION, ACT_UNLOCK_AREAS };
+    if (wr_settings_get_int("debug_surface", 0)) {   /* issue #16 test lines, ini only */
+        l_cheats[n++] = (mline){ "DEBUG: SINK 1 BLOCK", L_ACTION, ACT_DEBUG_SINK };
+        l_cheats[n++] = (mline){ "DEBUG: BACK UP", L_ACTION, ACT_DEBUG_BACK };
+    }
     g_pages[VP_CHEATS].n = n;
     build_mapping_page();
     build_overview_page();
@@ -1098,6 +1102,9 @@ static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int 
         } else if (dn_custom_line(l)) {
             g_dn_edit = 1;   /* the minutes first */
             wr_wr32(FE_SOUND, SND_SELECT);
+        } else if (l->kind == L_ACTION && (l->arg == ACT_DEBUG_SINK || l->arg == ACT_DEBUG_BACK)) {
+            gta2_surface_debug(l->arg == ACT_DEBUG_SINK ? 1 : -1);   /* done once the pause menu is closed */
+            wr_wr32(FE_SOUND, 9);
         } else if (l->kind == L_ACTION && l->arg == ACT_UNLOCK_AREAS) {
             call_this(ctx, FN_UNLOCK_ALL, wr_rd32(PROFILES_PTR), 0, NULL);
             wr_wr32(FE_SOUND, 9);   /* the game's "cheat accepted" sound */
@@ -1551,6 +1558,17 @@ void gta2_pause_draw(X86Ctx *ctx)
             put_text(ctx, h1, x0, y0 + 7 * 24, P_FONT, 0x4000);
         if (h2)
             put_text(ctx, h2, x0, y0 + 8 * 24, P_FONT, 0x4000);
+    }
+    if (g_vp == VP_PAUSE && gta2_saveany_refusal() == GTA2_SAVE_BLOCKED_AIR) {
+        /* SAVE GAME says BLOCKED; why, under the lines - too wide for the value (maintainer 12-01, issue #16) */
+        static const char *const why[2] = { "SAVING BLOCKED, BECAUSE", "IN NON PLAYABLE AREA" };
+        for (int k = 0; k < 2; k++) {
+            uint32_t hs = 0x4000;
+            int tw = text_w(ctx, why[k], P_FONT, hs);
+            if (tw > pw && tw > 0)
+                hs = (uint32_t)((uint64_t)hs * (uint32_t)pw / (uint32_t)tw);
+            put_text(ctx, why[k], x0, y0 + (pg->n + k) * 24 + 8, P_FONT, hs);
+        }
     }
     if (g_vp == VP_LANG)
     {

@@ -368,17 +368,22 @@ float gta2_sprint_factor(uint32_t obj)
  * him; trigger unknown, all OS): each on-foot step compares the ped's height with the step before. A drop of 3/4 of a
  * block or more in one tick is logged with what the port did to the movement in that tick (twin-stick angle, ANALOGUE
  * speed, SPRINT) and the last positions, so a player's data/gta2.log shows the trigger. Max 20 lines a run. */
+uint32_t gta2_game_ticks(void);   /* gta2_framerate.c */
 static void fall_watch(uint32_t ped)
 {
-    static uint32_t last_ped;
+    static uint32_t last_ped, last_tick;
     static int32_t hx[4], hy[4], hz[4];
     static int n, logged;
+    uint32_t tick = gta2_game_ticks(), gap = tick - last_tick;
+    last_tick = tick;
     if (!ped || !wr_mem_valid(ped, 0x280) || !wr_rd32(ped + 0x168)) {   /* no ped / in a car: start again */
         last_ped = 0;
         return;
     }
     int32_t x = (int32_t)wr_rd32(ped + 0x1AC), y = (int32_t)wr_rd32(ped + 0x1B0), z = (int32_t)wr_rd32(ped + 0x1B4);
-    if (ped != last_ped) {
+    /* Only called on foot: a gap of more than one tick means car, menu or load in between (issue #15 log: the
+     * positions from before a car ride were compared with the exit point) - start again. */
+    if (ped != last_ped || gap > 1) {
         last_ped = ped;
         n = 0;
     } else if (n > 0 && hz[(n - 1) & 3] - z >= 0x3000 && logged < 20) {

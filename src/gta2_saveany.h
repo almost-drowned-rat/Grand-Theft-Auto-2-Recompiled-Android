@@ -5,7 +5,10 @@
 #include <stdint.h>
 #include "recomp_types.h"
 
+void        gta2_surface_debug(int dir);             /* settings.ini debug_surface: +1 sink one block, -1 back (issue #16) */
+void        gta2_surface_debug_step(X86Ctx *ctx);    /* every frame in play: does a pending sink / back */
 void        gta2_saveany_frame(int paused);          /* every frame (HUD): the height-still counter */
+extern const char GTA2_SAVE_BLOCKED_AIR[];   /* the refusal under the city (issue #16): the pause menu explains it below */
 const char *gta2_saveany_refusal(void);              /* NULL = SAVE GAME allowed now, else why not */
 int         gta2_saveany_save(X86Ctx *ctx);          /* 1 = saved (player\anyslotN.svg) */
 int         gta2_saveany_exists(void);               /* the profile's save-anywhere file exists */

@@ -23,8 +23,10 @@ the main-menu line LOAD GAME in `src/gta2_menu.c`, the slot-name wrapper `sub_00
   0x113 / 0x114 thread; then 3 chunks `u32 size` + data from `sub_004642A0([0x662C08])` [V layout, I meanings].
 - Load: area start `sub_0045B470` -> `sub_0047F0B0(script, name)` when +0x300 is set; it restores the block, the
   threads and the chunks and sets `script+0xC1E2C = 1`; the player-create handler `sub_00477140` then spawns at the
-  saved x / y / z (x / y snapped to the block + an offset) [V]. **The position is in the file: the player comes back
-  where he saved.** Cars and peds are not saved.
+  saved x / y / z (x / y snapped to the block + an offset) [V]. **The position is in the file, but the spawn moves it:**
+  x / y go to a block centre, possibly the NEXT block, z stays (12-01, issue #16: ramp save 126.04,132.50,2.52 came
+  back at 126.50,133.50,2.52 = air, the player fell under the city). The port puts the player back on the file's
+  exact x / y / z once he exists (`gta2_saveany_game_running`). Cars and peds are not saved.
 
 ## Fields for "may save now" [V unless noted]
 
