@@ -148,7 +148,7 @@ final class SideMenu extends FrameLayout {
             t.setTextSize(16);
             t.setTextColor(Color.WHITE);
             t.setPadding((int) (20 * dp), (int) (10 * dp), (int) (20 * dp), (int) (10 * dp));
-            t.setOnClickListener(v -> { sel = idx; activate(+1); });
+            t.setOnClickListener(v -> { sel = idx; tap(); });
             list.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             rows.add(t);
         }
@@ -175,6 +175,27 @@ final class SideMenu extends FrameLayout {
         Item it = items.get(sel);
         if (it.isValue()) it.step(dir); else it.run();
         if (open && sel < rows.size() && items == itemsOfTop()) paint();
+    }
+
+    /** A tap on a line: a value goes one step up and, at its top end, back to its lowest value (a finger has no left
+     *  key; GTA 2 Android issue #2: Button size / Opacity / Stick sensitivity stuck at the top). */
+    private void tap() {
+        if (sel < 0 || sel >= items.size()) return;
+        Item it = items.get(sel);
+        if (it.isValue()) {
+            String before = it.value();
+            it.step(+1);
+            if (before != null && before.equals(it.value())) {
+                for (int i = 0; i < 32; i++) {   // down to the lowest value (step(-1) stops changing there)
+                    String v = it.value();
+                    it.step(-1);
+                    if (v != null && v.equals(it.value())) break;
+                }
+            }
+            if (open && sel < rows.size()) paint();
+        } else {
+            activate(+1);
+        }
     }
 
     private List<Item> itemsOfTop() { return items; }
