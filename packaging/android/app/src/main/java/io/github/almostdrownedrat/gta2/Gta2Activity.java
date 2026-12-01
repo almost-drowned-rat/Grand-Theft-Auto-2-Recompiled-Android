@@ -314,6 +314,10 @@ public class Gta2Activity extends SDLActivity {
                     @Override String value() { return mOverlay.getOpacity() + " %"; }
                     @Override void step(int d) { mOverlay.setOpacity(Math.max(25, Math.min(100, mOverlay.getOpacity() + 25 * d))); }
                 });
+                l.add(new SideMenu.Item("Left stick") {        // Floating = centres where the thumb lands (issue #1)
+                    @Override String value() { return mOverlay.getFixedStick() ? "Fixed" : "Floating"; }
+                    @Override void step(int d) { mOverlay.setFixedStick(!mOverlay.getFixedStick()); }
+                });
                 l.add(new SideMenu.Item("Stick sensitivity") {
                     @Override String value() { return pct(mOverlay.getSensitivity()); }
                     @Override void step(int d) { mOverlay.setSensitivity(Math.max(1f, Math.min(3f, mOverlay.getSensitivity() + 0.5f * d))); }

@@ -53,6 +53,7 @@ public class TouchOverlay extends View {
     private final boolean[] hidden = new boolean[N];
     private final float[] sc = new float[N];          // per-button size (pinch in the editor), 1 = default
     private float gscale = 1f;                        // all buttons (BACK menu > Button size)
+    private boolean fixedStick;                       // left stick: fixed at its rest place (issue #1), else floating
     private float sens = 1f;                          // stick sensitivity: full deflection after 1/sens of the radius
     private int mode = MODE_AUTO, opacity = 50;
     private float pinchStart, pinchScale;             // editor: two fingers on a button resize it
@@ -103,6 +104,7 @@ public class TouchOverlay extends View {
         }
         gscale = prefs.getFloat("gscale", 1f);
         sens = prefs.getFloat("sens", 1f);
+        fixedStick = prefs.getBoolean("fixedstick", false);
         mode = prefs.getInt("mode", MODE_AUTO);
         opacity = prefs.getInt("opacity", 50);
         updateVisibility();
@@ -113,7 +115,7 @@ public class TouchOverlay extends View {
         for (int i = 0; i < N; i++) {
             e.putFloat("x" + i, cx[i]); e.putFloat("y" + i, cy[i]); e.putBoolean("h" + i, hidden[i]); e.putFloat("s" + i, sc[i]);
         }
-        e.putFloat("gscale", gscale).putFloat("sens", sens).putInt("mode", mode).putInt("opacity", opacity).apply();
+        e.putFloat("gscale", gscale).putFloat("sens", sens).putInt("mode", mode).putInt("opacity", opacity).putBoolean("fixedstick", fixedStick).apply();
     }
 
     void resetLayout() {
@@ -128,6 +130,8 @@ public class TouchOverlay extends View {
     void setMode(int m) { mode = m; save(); updateVisibility(); }
     int getOpacity() { return opacity; }
     float getScale() { return gscale; }
+    boolean getFixedStick() { return fixedStick; }
+    void setFixedStick(boolean f) { fixedStick = f; save(); invalidate(); }
     float getSensitivity() { return sens; }
     void setSensitivity(float s) { sens = s; save(); }
     void setScale(float s) { gscale = s; save(); invalidate(); }
@@ -180,8 +184,8 @@ public class TouchOverlay extends View {
         }
         // the stick zone: the left 40 % of the screen, lower 75 % (floating), or its rest place in edit mode
         if (!hidden[STICK] || editing) {
-            if (editing) {
-                float dx = x - px(STICK), dy = y - py(STICK), rr = rad(STICK);
+            if (editing || fixedStick) {   // fixed: its circle and a margin around it
+                float dx = x - px(STICK), dy = y - py(STICK), rr = rad(STICK) * (editing ? 1f : 1.5f);
                 if (dx * dx + dy * dy <= rr * rr) return STICK;
             } else if (x < getWidth() * 0.4f && y > getHeight() * 0.25f) {
                 return STICK;
@@ -201,7 +205,13 @@ public class TouchOverlay extends View {
                 int c = hit(e.getX(idx), e.getY(idx));
                 if (c < 0) return a != MotionEvent.ACTION_DOWN;    // not ours: SDL gets the gesture
                 owner[c] = id;
-                if (c == STICK) { stickOx = e.getX(idx); stickOy = e.getY(idx); stickX = 0; stickY = 0; }
+                if (c == STICK && fixedStick) {   // fixed: the origin is the rest place, the first touch already deflects
+                    stickOx = px(STICK); stickOy = py(STICK); stickX = 0; stickY = 0;
+                    float max = rad(STICK) / sens, dx = (e.getX(idx) - stickOx) / max, dy = (e.getY(idx) - stickOy) / max;
+                    float len = (float) Math.sqrt(dx * dx + dy * dy);
+                    if (len > 1) { dx /= len; dy /= len; }
+                    stickX = dx; stickY = dy;
+                } else if (c == STICK) { stickOx = e.getX(idx); stickOy = e.getY(idx); stickX = 0; stickY = 0; }
                 if (c == RSTICK) moveRStick(e.getX(idx), e.getY(idx));
                 break;
             }
