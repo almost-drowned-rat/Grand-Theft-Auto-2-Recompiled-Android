@@ -690,6 +690,26 @@ void gta2_register_video(void) { wr_module_register(&k_vid_module); }
 
 uint64_t gta2_frames_presented(void) { return g_gfx.frames; }
 
+/* FRAME RATE pacing (gta2_framerate.c): is the swapchain FIFO (V-SYNC), and the display's
+ * refresh in mHz (0 = unknown). The mode is asked again at most once a second (a window
+ * moved to another display). */
+int gta2_present_vsync(void) { return g_gfx.vk && g_vk.vsync; }
+
+int gta2_display_refresh_mhz(void)
+{
+    static int mhz;
+    static uint64_t asked;
+    uint64_t now = wr_time_ns();
+    if (asked && now - asked < 1000000000ull)
+        return mhz;
+    asked = now ? now : 1;
+    SDL_Window *win = wr_main_window();
+    SDL_DisplayID d = win ? SDL_GetDisplayForWindow(win) : 0;
+    const SDL_DisplayMode *m = d ? SDL_GetCurrentDisplayMode(d) : NULL;
+    mhz = m && m->refresh_rate > 20.0f && m->refresh_rate < 1000.0f ? (int)(m->refresh_rate * 1000.0f + 0.5f) : 0;
+    return mhz;
+}
+
 /* A full frame from the CPU (Bink movies): BGRX pixels shown 4:3 in the window. */
 void gfx_show_frame_bgrx(const uint8_t *px, uint32_t w, uint32_t h, uint32_t pitch)
 {

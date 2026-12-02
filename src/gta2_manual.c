@@ -64,6 +64,7 @@ static void sleep_until(uint64_t until)
 extern void sub_00462A30_gen(RECOMP_PARAMS);
 extern uint64_t gta2_frames_presented(void);
 static int g_fps_set_catchup;   /* FRAME RATE turned the game's catch-up pacing on */
+static int g_fps_own_draw;      /* the port's own frame (FRAME RATE 60 / 120) is being drawn */
 void sub_00462A30(RECOMP_PARAMS)
 {
     {   /* the pause menu (gta2_menu.c) between two loop steps */
@@ -110,30 +111,41 @@ void sub_00462A30(RECOMP_PARAMS)
                        MEM8(0x00673598u), MEM32(0x005EB4FCu), MEM8(0x00662740u));
         }
     }
-    if (next != next0 || gta2_frames_presented() != f0 || !MEM8(0x00595010u))
-        return;   /* ticked, drew, or the limiter is off: no waiting */
-    if (gta2_fps_target() > 30 && MEM32(0x005EB4FCu) && !MEM8(0x00662740u)) {
-        /* FRAME RATE 60 / 120: the tick is drawn; extra interpolated frames until the next one.
-         * The schedule keeps its pace (accumulated, like the game's catch-up mode) so a frame
-         * that runs late never slows the game down. */
+    if (gta2_fps_owned()) {
+        /* FRAME RATE 60 / 120: the port draws the game on its own even grid (gta2_framerate.c);
+         * the game's tick draw is skipped (sub_00461960). The schedule keeps its pace
+         * (accumulated, the game's catch-up mode) so a frame that runs late never slows the game. */
         if (!MEM8(0x00673598u)) {
             MEM8(0x00673598u) = 1;
             g_fps_set_catchup = 1;
         }
-        if (gta2_fps_extra_due()) {
+        uint64_t wait;
+        if (gta2_fps_frame_due(&wait)) {
             uint32_t r[6] = { ctx->r_eax, ctx->r_ecx, ctx->r_edx, ctx->r_ebx, ctx->r_esi, ctx->r_edi };
+            g_fps_own_draw = 1;
             wr_call_guest(ctx, 0x00461960u, 0, NULL);
+            g_fps_own_draw = 0;
             ctx->r_eax = r[0]; ctx->r_ecx = r[1]; ctx->r_edx = r[2];
             ctx->r_ebx = r[3]; ctx->r_esi = r[4]; ctx->r_edi = r[5];
             return;
         }
-        /* sleep to the next frame or the tick, whichever comes first */
-        uint64_t period = 1000000000ull / (uint64_t)gta2_fps_target();
-        int32_t left_ms = (int32_t)(next - wr_time_ms());
-        if (left_ms > 1)
-            wr_sleep_ns(period / 4);
+        if (next != next0)
+            return;   /* ticked: the next may be due too (catch-up) */
+        /* sleep to the next frame or the next tick, whichever comes first */
+        uint64_t now = wr_time_ns(), until = now + wait;
+        int64_t tick = (int64_t)(int32_t)(next - 60000u) * 1000000ll;   /* wr_time_ms = 60000 + ns / 1e6 */
+        if (tick > 0 && (uint64_t)tick < until)
+            until = (uint64_t)tick;
+        if (until > now + 300000ull) {
+            if (until - now > 100000000ull)
+                until = now + 100000000ull;   /* never more than 100 ms per step (see below) */
+            sleep_until(until - 200000ull);
+        }
         return;
-    } else if (gta2_fps_target() <= 30 && g_fps_set_catchup) {
+    }
+    if (next != next0 || gta2_frames_presented() != f0 || !MEM8(0x00595010u))
+        return;   /* ticked, drew, or the limiter is off: no waiting */
+    if (g_fps_set_catchup) {
         MEM8(0x00673598u) = 0;   /* back at 30: the original re-base pacing */
         g_fps_set_catchup = 0;
     }
@@ -158,7 +170,11 @@ void sub_00462A30(RECOMP_PARAMS)
 extern void sub_00461960_gen(RECOMP_PARAMS);
 void sub_00461960(RECOMP_PARAMS)
 {
-    gta2_fps_draw_begin();
+    if (!g_fps_own_draw && gta2_fps_owned() && !MEM32(0x00673E2Cu)) {
+        ctx->r_esp += 4;   /* ret: the port draws the game on its own grid (FRAME RATE 60 / 120) */
+        return;
+    }
+    gta2_fps_draw_begin(ctx);
     sub_00461960_gen(ctx, base);
     gta2_fps_draw_end();
     static int log = -1;
@@ -1221,6 +1237,15 @@ void sub_004BE060(RECOMP_PARAMS)   /* draws one sprite through gbh_DrawQuad (thi
     if (lights_car)
         MEM32(lights_car + 8) = lights_saved;   /* the real lights back */
     g_lamp_patch = 0;
+}
+
+/* 0x00421000 a sprite from the pool (ecx = pool, the free list at [pool]): FRAME RATE forgets what
+ * was drawn at this address before, so a reused slot never slides from the old object. */
+extern void sub_00421000_gen(RECOMP_PARAMS);
+void sub_00421000(RECOMP_PARAMS)
+{
+    sub_00421000_gen(ctx, base);
+    gta2_fps_sprite_born(ctx->r_eax);
 }
 
 /* ---- PEDESTRIANS 1x..4x (gta2_gameplay.c) ------------------------------------------------ */

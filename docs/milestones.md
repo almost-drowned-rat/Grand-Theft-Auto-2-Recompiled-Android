@@ -120,6 +120,7 @@ Targets: Windows, Linux, Android. Renderer: Vulkan 1.1 baseline. Toolkit: winrec
       (PR #7: 3.5 s, 0.5 s, 3 s), SPRINT BAR on / off + position (default 52.5 % / 10 %, a sample bar while moving it);
       the stamina sprint in every scheme; ENHANCEMENTS order: the pages first, then the switches
 - [x] Frame interpolation stays as it is (maintainer 2026-11-28: no further work; 30 fps recommended)
+- [x] Frame interpolation reworked (maintainer 2026-12-02, "mach A, B und C"): heading + zoom blended, the sprite corner caches rebuilt for the blend (the old version only moved sprites in the first frame after a tick), pool-reused sprites start fresh, even frame grid (V-SYNC aware), blend from the tick schedule (docs/re/framerate.md 7)
 
 ## v0.9.1
 - [x] Issue #9: ANALOGUE STEERING ON by default, the left stick analogue in a car in all four directions (gas / brake
@@ -165,3 +166,8 @@ Targets: Windows, Linux, Android. Renderer: Vulkan 1.1 baseline. Toolkit: winrec
 - [ ] Repos (main + -Android), README, AI note, .recomp.json, recomplauncher.json
 - [ ] Linux AppImage (Win2000 launcher), Windows zip, Android APK
 - [ ] Release notes per version, link to the Android version
+
+## v0.9.4 (maintainer 2026-12-02)
+- [x] Fix FRAME RATE 60 / 120: cars and people now move, turn and zoom smoothly between the 30 Hz ticks (the extra
+      frames repeated the first frame's sprite positions - the game draws from a cached outline; turning and zoom
+      were not blended at all); frames come at an even pace with and without V-SYNC (docs/re/framerate.md 7)

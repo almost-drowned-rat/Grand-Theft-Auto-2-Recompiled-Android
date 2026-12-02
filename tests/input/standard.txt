@@ -1,0 +1,29 @@
+# STANDARD test run (use it for every play test). Menu + walking recorded by the maintainer (2026-12-02, WR_INPUT_RECORD).
+# The menu is ready after 2.6 s .. 5.8 s (start-up time varies): his three Returns, then spare Returns
+# (in the game Return does nothing here); his walking moved +3.5 s so no arrow key reaches the menu.
+1628 Return 229
+2188 Return 98
+2649 Return 2208
+4000 Return 150
+5300 Return 150
+6800 Return 150
+7600 Return 150
+8877 Left 351
+9378 Up 6950
+10076 Left 133
+10526 Left 83
+13277 Left 117
+13894 Right 167
+16045 Left 83
+16478 Left 434
+16912 Up 382
+17294 Right 168
+17928 Right 117
+# from here on: my own play (agent L) - on, enter a car, drive, turns; extend below
+24500 Up 3000
+28000 Return 200
+30000 Up 6000
+36500 Left 1500
+38000 Up 5000
+44000 Return 200
+46000 Down 3000

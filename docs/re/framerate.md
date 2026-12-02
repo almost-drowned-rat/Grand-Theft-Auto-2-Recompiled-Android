@@ -264,3 +264,44 @@ scrolling and object motion are smooth at the display rate. Sprite animation sta
    any of it reachable from render or HUD draw code?
 7. Map tile animation (water/animated tiles) and HUD flashing: confirm they advance in the tick
    (0x672F40 `sub_004CAB50` HUD logic vs `sub_004CA440` HUD draw) and not by draw count.
+
+---
+
+## 7. Port implementation (src/gta2_framerate.c, 2026-12-02 rework)
+
+**Why the first version (M4b) judged poorly** [V]:
+* `sub_004BE060` draws a sprite from its **corner cache** `[spr+4]` (corners +0x0C..+0x28, rect +0x30..+0x44,
+  valid byte +0x48). It rebuilds the corners (`sub_004BBD40(x, y, z, heading)`, sets +0x48 = 1) only when the cache
+  is invalid. The logic invalidates it when it moves or turns a sprite (`sub_004B99F0`: [spr+4]+0x48 = 0,
+  [spr+0xC]+0x48 = 0, spr+0x39 = 0xFF). So writing a blended +0x14..+0x1C reached the screen only in the first
+  draw after a tick; the extra frames reused those corners, and the next tick's collision could read corners built
+  from the blend. `[spr+0xC]` is a second cache of the same type (`sub_004BCB40`).
+* The heading (u16 at spr+0, 1440 a turn, read by the draw at 0x004BE159) was not blended; nor the zoom (cam+0xA4).
+* The render camera's projection and view rects (+0x60/+0x64, +0x20..+0x2C, +0x78..+0x84) come from
+  `sub_0041E7A0`, called only in the tick (`sub_0041F2F0`): a blended camera kept the tick's rects.
+* The blend came from when a tick happened to finish, and the game's tick draw plus polled extra frames gave
+  uneven frame spacing.
+
+**Now:**
+1. With 60 / 120 in single player (`gta2_fps_owned`) the port owns the in-game draws: the game's own tick draw
+   (`sub_00461960` from the loop) is skipped; the loop wrapper (`sub_00462A30`) draws on an even grid -
+   V-SYNC on: k refreshes per frame, k = round(refresh / FRAME RATE) (SDL display mode); k = 1 lets FIFO pace,
+   k > 1 starts frames 1.5 ms early on a timer; V-SYNC off: 1 / FRAME RATE. Sleeps to the next frame or tick.
+2. Each frame's moment t is the grid (one step on from the last frame unless the loop fell behind / ran ahead,
+   never backwards); alpha = (t - (schedule [0x662748] - 33 ms)) / 33 ms, from the game's catch-up schedule
+   (+33 ms a tick), clamped 0..1.
+3. Camera: x / y / height / zoom (+0x98..+0xA4) blended (no blend over 4 blocks), `sub_0041E7A0` (the port's
+   widescreen wrapper) run on the render camera, the whole 0xBC bytes restored after the draw.
+4. Sprites: x / y / z blended (no blend over 2 blocks), heading the short way (no blend over a quarter turn);
+   both corner caches saved (0x4C bytes), invalidated for the draw, restored after it (a cache made by the draw
+   itself is invalidated). History per sprite pointer from the draws of the last two ticks; a sprite from the pool
+   (`sub_00421000`, the only allocator: 17 callers, free list at [[0x66FF1C]]) starts without history.
+5. Not blended (on purpose): HUD arrows (`sub_004C7FC0` per tick, placed around the screen centre from the
+   player's and target's tick positions), attached objects as a unit (each sprite is blended on its own),
+   animation frames, HUD, timers, lighting. Network games keep the original pacing.
+
+Measured (Linux, 60 Hz display, tests/input/standard.txt, 2026-12-02): spacing exactly 16.67 ms (60, V-SYNC on
+and off), 8.33 ms (120, V-SYNC off), 16.67 ms (120 with V-SYNC on a 60 Hz display = 60); single hitches only at
+level start and entering a car. Every blended sprite was drawn from rebuilt corners; headings step e.g.
+720 -> 725 -> 730 ... within a 720 -> 740 tick. Dev env: `GTA2_FPS_LOG=1` (frame spacing per 2 s),
+`GTA2_INTERP_TRACE=1` (blend proof).
