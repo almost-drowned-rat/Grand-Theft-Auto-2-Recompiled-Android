@@ -21,7 +21,7 @@ compiled **on your device** once, and then it plays - with a gamepad, a handheld
 
 ## Status
 
-**v0.6.3** - based on
+**v0.6.4** - based on
 [Grand Theft Auto 2 Recompiled v0.9.3](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v0.9.3)
 (Windows / Linux). Download the APK from
 [Releases](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android/releases) and install it
@@ -37,7 +37,7 @@ To get updates automatically, add this repository to [Obtainium](https://github.
 
 ## Known issues
 
-- **Falling under the street:** loading a SAVE ANYWHERE save could put you under the street - fixed in v0.6.3. A drop
+- **Falling under the street:** loading a SAVE ANYWHERE save could put you under the street - fixed since v0.6.3. A drop
   under the street can still happen now and then, the trigger is not known; the game now gets you out by itself. If it
   happens to you, please open an issue and attach the log (BACK > Settings > Export log; it records the drop as
   `fall:`, `surface:` and `air rescue:` lines).

@@ -149,6 +149,8 @@ Targets: Windows, Linux, Android. Renderer: Vulkan 1.1 baseline. Toolkit: winrec
 - [x] Issue #16: air rescue (on foot, still on air or below level 0 -> last safe spot); SAVE GAME refused on air
       ("SAVING BLOCKED, BECAUSE IN NON PLAYABLE AREA")
 - [x] Issue #15: a mission script asking for a ped with neither car nor body no longer crashes (sub_00434B80)
+- [x] Issue #13: MANUAL CAMERA zooms closer - CAMERA DISTANCE 0.6X / 0.8X before 1.0X (0.6X = about the game's own
+      view on foot); old settings stay valid (stored by value)
 
 ## Planned — Mod support with code (maintainer 2026-11-28)
 - [ ] Mods that bring their own code: a plugin interface (C) for mods/<name>/ (mod.ini + plugin.dll / .so), the game

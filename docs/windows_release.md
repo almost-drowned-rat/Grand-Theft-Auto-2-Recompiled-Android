@@ -36,6 +36,10 @@ Needs on PATH: llvm-mingw's `clang` (and `llvm-windres` beside it), CMake, Ninja
 Out: `<folder>\release\GTA2-windows-x86_64.zip` and `SHA256SUMS-windows.txt`. Build from a clean checkout: the game's
 log names the port's commit (`-dirty` with local changes).
 
+A release replaced under the same tag takes `-Release vA.B.C-N` (e.g. `v0.9.3-2`): the launcher unpacks its files
+and builds the game again only when this text differs from the installed one, so the same `vA.B.C` would leave an
+install of the first upload on its old build. The file version stays A.B.C. Linux: the same text for `--release`.
+
 ## The player's first start
 
 As on Linux (`docs/linux_release.md`): the payload is unpacked into `data\tools`, the compiler once (SHA-256

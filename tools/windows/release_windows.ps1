@@ -36,8 +36,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($Release.Length -gt 32) { throw "-Release: at most 32 bytes" }
-$Version = $Release.TrimStart('v')
-if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "-Release: vA.B.C" }
+# vA.B.C, or vA.B.C-N for a release replaced under the same tag: the launcher unpacks its payload and builds again
+# whenever this text differs from the installed one (tools\release.txt, build\stamp.txt), so a replaced zip needs -N
+if ($Release -notmatch '^v(\d+\.\d+\.\d+)(-\d+)?$') { throw "-Release: vA.B.C or vA.B.C-N" }
+$Version = $Matches[1]
 $utf8 = New-Object Text.UTF8Encoding($false)
 function Fwd([string]$p) { return ($p -replace '\\', '/') }
 function Need([string]$p) { if (-not (Test-Path -LiteralPath $p)) { throw "missing: $p" } }

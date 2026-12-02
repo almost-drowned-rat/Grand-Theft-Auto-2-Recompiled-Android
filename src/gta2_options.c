@@ -77,8 +77,10 @@ static const char *const l_pct[] = {
     "35%", "37.5%", "40%", "42.5%", "45%", "47.5%", "50%", "52.5%", "55%", "57.5%", "60%", "62.5%", "65%", "67.5%",
     "70%", "72.5%", "75%", "77.5%", "80%", "82.5%", "85%", "87.5%", "90%", "92.5%", "95%", "97.5%", "100%" };
 static const char *const v_arrows[] = { "0", "1", "near" };
-static const char *const v_camdist[] = { "1", "1.25", "1.5", "1.75", "2" };
-static const char *const l_camdist[] = { "1.0X", "1.25X", "1.5X", "1.75X", "2.0X" };
+/* 0.6X / 0.8X closer (issue #13): MANUAL CAMERA's fixed height makes 1.0X higher than the game's own view; 0.6X
+ * is about the original on foot. Index CAM_DIST_1X = 1.0X (gta2_options.h). */
+static const char *const v_camdist[] = { "0.6", "0.8", "1", "1.25", "1.5", "1.75", "2" };
+static const char *const l_camdist[] = { "0.6X", "0.8X", "1.0X", "1.25X", "1.5X", "1.75X", "2.0X" };
 static const char *const l_arrows[] = { "OFF", "ON", "NEAR TARGET" };
 static const char *const v_dpreset[] = { "1", "2", "3", "custom" };   /* DAY / NIGHT > PRESET */
 static const char *const l_dpreset[] = { "PRESET 1", "PRESET 2", "PRESET 3", "CUSTOM" };
@@ -250,7 +252,7 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_SPRINT]         = { "SPRINT", "sprint", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_MORE_BLOOD]     = { "MORE BLOOD", "more_blood", 2, v_onoff, l_onoff, 0, apply_nothing },
     /* no menu line: the camera buttons step it, MANUAL CAMERA off means 1.0X (maintainer 2026-11-27) */
-    [OPT_CAMERA_DISTANCE] = { "CAMERA DISTANCE", "camera_distance", 5, v_camdist, l_camdist, 0, apply_nothing },
+    [OPT_CAMERA_DISTANCE] = { "CAMERA DISTANCE", "camera_distance", 7, v_camdist, l_camdist, CAM_DIST_1X, apply_nothing },
     /* off by default (maintainer 2026-11-27: a changed distance made the camera correct itself all the time) */
     [OPT_MANUAL_CAMERA]  = { "MANUAL CAMERA", "manual_camera", 2, v_onoff, l_onoff, 0, apply_nothing },
     [OPT_MINIMAP]        = { "MINIMAP", "minimap", 2, v_onoff, l_onoff, 1, apply_nothing },

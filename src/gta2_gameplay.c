@@ -371,12 +371,14 @@ static uint32_t orig_walk;   /* the game's own zoom [0x5E3EB4], read before the 
 
 void gta2_camera_distance_apply(void)
 {
-    static const uint32_t f_q14[] = { 0x4000, 0x5000, 0x6000, 0x7000, 0x8000 };   /* 1.0 .. 2.0 */
+    /* 0.6 / 0.8 closer (issue #13), 1.0 .. 2.0 (CAM_DIST_1X = the index of 1.0) */
+    static const uint32_t f_q14[] = { 0x2666, 0x3333, 0x4000, 0x5000, 0x6000, 0x7000, 0x8000 };
+    enum { N_F = (int)(sizeof f_q14 / sizeof f_q14[0]) };
     static uint32_t orig_dead, orig_accel, orig_top;
     static int applied = -1;
     /* the step the camera buttons set; MANUAL CAMERA off = the game's own distance (maintainer 2026-11-27:
      * no CAMERA DISTANCE line in the menu) */
-    int c = opt_get(OPT_MANUAL_CAMERA) ? opt_get(OPT_CAMERA_DISTANCE) : 0;
+    int c = opt_get(OPT_MANUAL_CAMERA) ? opt_get(OPT_CAMERA_DISTANCE) : CAM_DIST_1X;
     if (c == applied || !wr_mem_valid(ZOOM_WALK, 4) || !wr_mem_valid(ZOOM_DEAD, 4) ||
         !wr_mem_valid(CHASE_ACCEL, 4) || !wr_mem_valid(CHASE_TOP, 4))
         return;
@@ -388,7 +390,7 @@ void gta2_camera_distance_apply(void)
         if (!orig_walk || !orig_dead)
             return;
     }
-    uint32_t f = f_q14[c < 0 || c > 4 ? 0 : c];
+    uint32_t f = f_q14[c < 0 || c >= N_F ? CAM_DIST_1X : c];
     wr_wr32(ZOOM_WALK, (uint32_t)(((uint64_t)orig_walk << 14) / f));
     wr_wr32(ZOOM_DEAD, (uint32_t)(((uint64_t)orig_dead << 14) / f));
     wr_wr32(CHASE_ACCEL, (uint32_t)(((uint64_t)orig_accel * f) >> 14));
@@ -444,7 +446,7 @@ float gta2_shadow_scale(void)
     if (zoom <= 0 || z0 < 0 || 7.0f + z <= 0)
         return 1.0f;
     float s = (zoom / (float)orig_walk) * (7.0f + z0) / (7.0f + z);
-    return s < 0.2f ? 0.2f : s > 1.0f ? 1.0f : s;
+    return s < 0.2f ? 0.2f : s > 2.0f ? 2.0f : s;   /* > 1: 0.6X / 0.8X closer than the game (issue #13) */
 }
 
 /* every frame (next to gta2_camera_distance_apply): the fixed extra height, or back to 0 once we set it */

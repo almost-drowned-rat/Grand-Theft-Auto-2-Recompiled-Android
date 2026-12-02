@@ -28,7 +28,7 @@ enum {
     OPT_TRAFFIC,           /* 1X / 2X / 3X / 4X */
     OPT_SPRINT,            /* OFF / ON: the stamina sprint, every scheme (ENHANCEMENTS > SPRINT page; maintainer 2026-11-28) */
     OPT_MORE_BLOOD,        /* OFF / ON: blood stays longer, dries, and the bodies stay with it */
-    OPT_CAMERA_DISTANCE,   /* 1.0X .. 2.0X: the view further out (issue #2; docs/re/camera_distance.md) */
+    OPT_CAMERA_DISTANCE,   /* 0.6X .. 2.0X: the view closer / further out (issues #2, #13; docs/re/camera_distance.md) */
     OPT_MANUAL_CAMERA,     /* OFF / ON: the CAMERA / ZOOM IN / ZOOM OUT buttons step CAMERA DISTANCE in play */
     /* GAMEPLAY > MINIMAP (maintainer 2026-11-27: one page, an ON/OFF switch per element) */
     OPT_MINIMAP,           /* OFF / ON */
@@ -84,6 +84,9 @@ int         opt_count(int id);                /* number of choices */
 const char *opt_choice_label(int id, int c);  /* e.g. "16:9" */
 int         opt_get(int id);
 int         opt_is_numeric(int id);           /* choice = a number (DAY / NIGHT's seconds) */
+
+/* OPT_CAMERA_DISTANCE: 0.6X 0.8X 1.0X 1.25X 1.5X 1.75X 2.0X - the index of 1.0X (the default, MANUAL CAMERA off) */
+#define CAM_DIST_1X 2
 
 /* OPT_CONTROL_SCHEME values (CLASSIC / MODERN / CUSTOM). PR #7's ANALOGUE scheme (maverick-hunter) is split into the
  * switches above (maintainer 2026-11-28): each scheme keeps its own buttons.
