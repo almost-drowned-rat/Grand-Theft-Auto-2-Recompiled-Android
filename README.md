@@ -21,8 +21,8 @@ compiled **on your device** once, and then it plays - with a gamepad, a handheld
 
 ## Status
 
-**v0.6.4** - based on
-[Grand Theft Auto 2 Recompiled v0.9.3](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v0.9.3)
+**v0.6.5** - based on
+[Grand Theft Auto 2 Recompiled v0.9.4](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v0.9.4)
 (Windows / Linux). Download the APK from
 [Releases](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android/releases) and install it
 (Android 10+, arm64). It is signed with the project's own key - every later update installs over it and keeps your

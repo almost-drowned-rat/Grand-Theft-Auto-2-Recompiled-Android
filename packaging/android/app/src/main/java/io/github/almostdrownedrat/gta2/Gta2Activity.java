@@ -119,6 +119,23 @@ public class Gta2Activity extends SDLActivity {
         immersive();                // (back from Home / another app: the bars hidden again)
     }
 
+    /** Always landscape (issue #3). SDL_CreateWindow calls this through JNI; with an empty SDL_HINT_ORIENTATIONS and a
+     *  resizable window SDL asks for SCREEN_ORIENTATION_FULL_USER, which drops the manifest's landscape: a phone held
+     *  upright turned the game to portrait (and after turning back the touch controls were gone). The game's own
+     *  SDL_Init / SDL_Quit resets hints, so the rule sits here and ignores w / h / hint. */
+    @Override
+    public void setOrientationBis(int w, int h, boolean resizable, String hint) {
+        Log.i(TAG, "[ORIENT] SDL asked w=" + w + " h=" + h + " resizable=" + resizable + " hint='" + hint + "' -> landscape");
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+    }
+
+    /** A size change (rotation, fold, split screen): the touch controls lay out and draw again for the new size. */
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (mOverlay != null) { mOverlay.requestLayout(); mOverlay.invalidate(); }
+    }
+
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
