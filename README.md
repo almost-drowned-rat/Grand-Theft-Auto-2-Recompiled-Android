@@ -2,7 +2,30 @@
   <img src="assets/icon_256.png" alt="Grand Theft Auto 2 Recompiled for Android" width="160">
 </p>
 
-# Grand Theft Auto 2 Recompiled - Android
+<h1 align="center">Grand Theft Auto 2 Recompiled - Android</h1>
+
+<p align="center">
+  <b>GTA 2 as a native Android game - rebuilt from its own code on your phone or handheld.</b>
+</p>
+
+<p align="center">
+  <a href="https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android?label=release"></a>
+  <a href="https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/latest"><img alt="PC" src="https://img.shields.io/github/v/release/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled?label=pc"></a>
+  <img alt="Android 10+ arm64" src="https://img.shields.io/badge/platform-Android%2010%2B%20arm64-informational">
+  <img alt="Vulkan 1.1" src="https://img.shields.io/badge/renderer-Vulkan%201.1-red">
+  <a href="LICENSES.md"><img alt="MIT | GPL-3.0" src="https://img.shields.io/badge/licence-MIT%20%7C%20GPL--3.0-green"></a>
+</p>
+
+<p align="center">
+  <a href="#highlights">Highlights</a> ·
+  <a href="#play-in-three-steps">Play in three steps</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#status">Download</a> ·
+  <a href="#features-in-detail">Features</a> ·
+  <a href="#playing">Playing</a> ·
+  <a href="#building">Building</a> ·
+  <a href="https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled">PC version</a>
+</p>
 
 The Android port of [Grand Theft Auto 2 Recompiled](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled),
 the static recompilation of *Grand Theft Auto 2* (PC). One app: you choose your own GTA 2, the game is translated and
@@ -16,6 +39,47 @@ compiled **on your device** once, and then it plays - with a gamepad, a handheld
 
 > **Early release, tested on two devices.** I have tested this port on an AYN Odin 2 Portal and a Samsung Galaxy S23
 > (both Snapdragon 8 Gen 2, Adreno 740). Other devices may work, but I could not test them; reports are welcome.
+
+## Highlights
+
+| | | |
+|---|---|---|
+| 📱 | **Made for Android** | - always full screen and landscape<br>- ASPECT RATIO AUTO: the display's own shape, e.g. 20:9 or 19.5:9 (the default on Android)<br>- real widescreen: you see more of the city, nothing is stretched<br>- the menus stay 4:3<br>- render resolution and texture filtering of your choice |
+| 👆 | **Touch controls** | - touch buttons of your own layout<br>- button size and opacity<br>- a floating or a fixed left stick<br>- on Automatic they hide while a gamepad is used<br>- the device's own vibration |
+| 🎮 | **Gamepads** | - any gamepad, also a handheld's built-in controls (e.g. the Odin's)<br>- rumble on the pad you used last<br>- CLASSIC, MODERN (gas and brake on the triggers) or your own mapping<br>- button combinations such as LB + A<br>- three mapping profiles<br>- analogue steering, pedals and walking (by maverick-hunter) |
+| ⬅️ | **BACK menu** | - the system back gesture or button opens a side menu<br>- Controls: touch buttons, layout, size, opacity<br>- Saves: import / export<br>- Export log<br>- Soundtracks<br>- Shaders<br>- Graphics driver |
+| ⌨️ | **Player name** | - on the PLAYER line press A (or Enter)<br>- the on-screen keyboard opens<br>- the name shows above it<br>- Enter on the keyboard confirms it |
+| 🔦 | **Enhanced lighting** | - every light of the game per pixel, on by default<br>- headlight pools and brake lights<br>- sirens<br>- glowing neon signs and bloom<br>- fire and muzzle flash light<br>- burning cars with smoke, embers and heat haze<br>- shadows of pedestrians<br>- ORIGINAL keeps the game's own look |
+| 🩸 | **Gore** | - blood on or off<br>- bodies that stay<br>- bigger and longer-lasting pools<br>- bloody tyre tracks from every car that runs someone over<br>- bloody drift marks out of the pool<br>- its own chance for NPC cars and your car, in 5 % steps |
+| 🗺️ | **Map and minimap** | - a radar drawn from the game's own map files<br>- round or square, size, zoom and place of your choice<br>- the game's own symbols for phones, tokens, weapons, power-ups and kill frenzies<br>- police cars as the HUD's wanted head<br>- navigation arrows on the minimap's rim<br>- the whole district in the pause menu, with a legend and the progress list<br>- OPEN MAP straight from play |
+| 🎞️ | **Smooth frames** | - 30 (original), 60 or 120 FPS<br>- the frames in between interpolated<br>- the game logic keeps its original 30 ticks a second<br>- V-Sync, FPS counter, frame time |
+| 🌙 | **Day / night, camera, saving** | - day, sunset, night and sunrise<br>- a full day in 24, 48 or 96 minutes, or every phase set yourself<br>- a steady manual camera without the automatic zoom<br>- one distance on foot and one in a car<br>- SAVE GAME from the pause menu, free<br>- crash-safe saves |
+| 🧩 | **Mods** | - every folder in `mods/` is a mod<br>- graphics, maps, scripts, texts and sounds<br>- nothing in the game's own folder is changed<br>- switched on and off in RECOMP OPTIONS > MODS<br>- on Android only mods without code |
+| 📻 | **MIXTAPE** | - your own music as a radio station<br>- MP3, FLAC, Ogg Vorbis and WAV<br>- one album folder each under `media/`<br>- all albums or one, in order or shuffled |
+| 📺 | **Shaders** | - RetroArch slang shader presets through librashader<br>- the whole libretro collection as one `.zip`<br>- imported in BACK > Settings > Shaders |
+| 🖥️ | **Graphics driver** | - Vulkan 1.1<br>- the system driver is enough<br>- or a Turnip driver package of your choice |
+| 🌍 | **9 languages** | - English and Spanish with the game<br>- German, French, Italian, Polish, Russian, Japanese and Chinese with the translations pack<br>- all game texts |
+| 🕹️ | **Gameplay extras** | - a short sprint with a stamina bar<br>- the old GTA 2 Manager's settings: pedestrians, traffic<br>- the game's cheats as switches |
+
+## Play in three steps
+
+1. **Download** the APK from the [latest release](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android/releases/latest) and install it.
+2. **Open GTA 2 Recomp and pick your GTA 2** - the free 2004 installer `GTA2.exe` with **Browse...** or an installed GTA 2 with **Folder...** (and, if you like, the translations pack and a graphics driver).
+3. **Tap Install and wait a few minutes once** while your game is built on the device - then tap **Play**.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Your GTA2.exe<br/>(2004 freeware installer)<br/>or GTA 2 folder"] --> B["Copy the game files<br/>into the app's folder"]
+    B --> C["Translate<br/>the game's code to C"]
+    C --> D["Compile<br/>on your device"]
+    D --> E["Native GTA 2<br/>for Android"]
+```
+
+The app carries no game code: at the first start it copies your game files into its own folder, translates the game's
+code to C and compiles it on your device. Your installer or folder is only read; after an app update the game is
+built again from the app's own copy.
 
 ---
 
@@ -36,12 +100,25 @@ To get updates automatically, add this repository to [Obtainium](https://github.
 | AYN Odin 2 Portal (Android 13) | Snapdragon 8 Gen 2 / Adreno 740 | system driver | runs; first start about 4 minutes |
 | Samsung Galaxy S23 (Android 17) | Snapdragon 8 Gen 2 / Adreno 740 | system driver | runs (touch controls, on-screen keyboard, 19.5:9 with AUTO) |
 
-## Features
+| | Android |
+|---|---|
+| System | Android 10+, arm64 |
+| Graphics | Vulkan 1.1 (the system driver, or a Turnip driver package) |
+| Game | GTA 2 freeware installer `GTA2.exe` or an installed GTA 2 folder |
+| Storage | about 2 GB during the first start, about 500 MB after it |
+| First start | a few minutes, once |
+
+## Features in detail
+
+Click a topic to open it.
+
+<details>
+<summary><b>Options, rendering and shaders</b></summary>
 
 - **RECOMP OPTIONS** in the game's own options menu (no separate settings program):
   - **Rendering:** render resolution, texture filtering, frame rate, aspect ratio 4:3 / 16:9 / 16:10 / 21:9 /
     AUTO (AUTO, the default on Android: the display's own shape, e.g. 20:9 or 19.5:9; real widescreen: you see more
-    of the city, nothing is stretched; menus stay 4:3). The game always fills the whole screen (no window modes)
+    of the city, nothing is stretched; menus stay 4:3). The game always fills the whole screen
   - **Frame rate:** 30 (original), 60 or 120 interpolated - the game logic keeps its original 30 ticks per second,
     the frames in between are drawn from it, so the game never runs faster
   - **Performance:** V-Sync, FPS counter, frame time, game speed
@@ -53,6 +130,12 @@ To get updates automatically, add this repository to [Obtainium](https://github.
   - **Enhancements:** language, the minimap, a day / night cycle, a manual camera, and the settings of the old
     GTA 2 Manager (pedestrians, traffic, sprint), and GORE
   - **Cheats:** the game's own cheats as switches
+
+</details>
+
+<details>
+<summary><b>Minimap, map and pause menu</b></summary>
+
 - **Minimap and map:** a radar drawn from the game's own map files - size, zoom and position of your choice, round
   (default) or square. Gang phones, tokens, weapons, power-ups and kill frenzies show the game's own pictures of
   them, police cars the HUD's wanted head; missions, churches, garages and police each on their own switch (all on
@@ -62,6 +145,12 @@ To get updates automatically, add this repository to [Obtainium](https://github.
   is clear (default) or dark. The game's own navigation arrows
   sit on the minimap's rim (default), at the player as in the original, near the target only, both, or off; the
   first district's arrows to the gang phones can be switched off on their own (TUTORIAL ARROWS)
+
+</details>
+
+<details>
+<summary><b>Camera, day / night and saving</b></summary>
+
 - **Manual camera** (ENHANCEMENTS > CAMERA, off by default): a steady camera - one fixed height on foot and in a car
   (the far view of a fast car), no automatic zoom, the car kept in the middle of the screen - zoomed step by step
   with a button of your choice, from 0.6X (close, about the game's own view on foot) through 0.8X and 1.0X out to
@@ -75,6 +164,12 @@ To get updates automatically, add this repository to [Obtainium](https://github.
 - **Save anywhere** (off by default): SAVE GAME in the pause menu (free; not on a job, while wanted, in a car, in
   water or off the street) and LOAD GAME in the main menu bring you back exactly where you saved; the church saves
   work as before
+
+</details>
+
+<details>
+<summary><b>Controls</b></summary>
+
 - **Controls:** any SDL3 gamepad with hot-plug and rumble (explosions), a classic and a modern pad layout plus your
   own mapping. MODERN: gas and brake on the triggers, aiming with the right stick. CUSTOM: every function on foot and
   in a car mapped apart, walking and steering too, and each function on up to two buttons (press a second button
@@ -90,6 +185,12 @@ To get updates automatically, add this repository to [Obtainium](https://github.
   on the controller; a button used first in a combination still does its own function - on a short tap, or held
   alone for a moment
 - **Sprint** (ENHANCEMENTS > SPRINT): a short sprint with a stamina bar, two presets, the bar's place of your choice
+
+</details>
+
+<details>
+<summary><b>Lighting and gore</b></summary>
+
 - **Enhanced lighting** (ENHANCEMENTS > LIGHTING, on by default): the game's lights per pixel, headlight pools, brake
   lights, sirens, glowing neon signs, bloom, fire and muzzle flash light, burning cars with smoke and embers, heat haze,
   shadows of pedestrians; ORIGINAL keeps the game's own look. **Gore** (ENHANCEMENTS > GORE, each on its own):
@@ -97,6 +198,12 @@ To get updates automatically, add this repository to [Obtainium](https://github.
   someone over (fresh from the first car, less from each one after) and bloody drift marks out of the pool - NPC
   cars and your own car each with their own chance in 5 % steps, track length. Details:
   [docs/re/lighting.md](docs/re/lighting.md)
+
+</details>
+
+<details>
+<summary><b>Mods, music and languages</b></summary>
+
 - **Mods:** every folder in `mods/` is one mod whose files stand in for the game's (graphics, maps, scripts,
   texts, sounds) - nothing in the game's own folder is changed; a folder name starting with `_` switches it off.
   RECOMP OPTIONS > MODS lists them, switches each on or off and shows each mod's own options. A mod can bring its own
@@ -108,6 +215,9 @@ To get updates automatically, add this repository to [Obtainium](https://github.
 - **Languages:** English and Spanish come with the game. The translations pack adds **German, French, Italian, Polish,
   Russian, Japanese and Chinese** (all game texts; the port's own menus stay English, radio station names stay as
   they are). Pick the language in the game's options.
+
+</details>
+
 - Crash-safe saves, a detailed log in `data/gta2.log` (the previous run in `gta2.previous.log`)
 
 ## Known issues
@@ -123,7 +233,7 @@ To get updates automatically, add this repository to [Obtainium](https://github.
 - A GPU with a **Vulkan 1.1** driver (the system driver is enough; a Turnip driver package can be chosen too)
 - Your own GTA 2: the freeware installer **`GTA2.exe`** or an **installed GTA 2 folder** (with `gta2.exe` and its
   `data` folder)
-- Optional: the **translations pack** `GTA2-translations.pak` from
+- Optional: the **translations pack** [`GTA2-translations.pak`](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android/releases/latest/download/GTA2-translations.pak) from
   [this app's releases](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android/releases) for
   German, French, Italian, Polish, Russian, Japanese and Chinese (English and Spanish come with the game)
 - Free storage: about **2 GB** during the first start, about **500 MB** after it
