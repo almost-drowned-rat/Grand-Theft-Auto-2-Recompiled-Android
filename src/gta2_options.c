@@ -34,7 +34,12 @@ static const char *const v_lighting[] = { "original", "enhanced" };
 static const char *const l_lighting[] = { "ORIGINAL", "ENHANCED" };
 static const char *const v_res[] = { "native", "480", "720", "1080", "1440", "2160" };
 static const char *const l_res[] = { "NATIVE", "480P", "720P", "1080P", "1440P", "2160P" };
-static const char *const v_aspect[] = { "4:3", "16:9", "16:10", "21:9" };
+static const char *const v_aspect[] = { "4:3", "16:9", "16:10", "21:9", "AUTO" };
+#if defined(__ANDROID__)
+#define ASPECT_DEF 4   /* AUTO: phones are 18:9 .. 21:9 (GTA 2 Android issue #5) */
+#else
+#define ASPECT_DEF 0
+#endif
 static const char *const v_filter[] = { "original", "nearest", "bilinear" };
 static const char *const l_filter[] = { "ORIGINAL", "NEAREST", "BILINEAR" };
 /* the logic stays at 30 ticks; 60 / 120 draw interpolated frames in between (maintainer 2026-11-26) */
@@ -249,7 +254,7 @@ int g_gta2_aspect_pending;
 static const optdef g_def[OPT_COUNT] = {
     [OPT_DISPLAY_MODE]   = { "DISPLAY MODE", "display_mode", 3, v_display, l_display, 1, apply_window },
     [OPT_RENDER_RES]     = { "RENDER RESOLUTION", "render_resolution", 6, v_res, l_res, 0, apply_nothing },
-    [OPT_ASPECT]         = { "ASPECT RATIO", "aspect_ratio", 4, v_aspect, v_aspect, 0, apply_aspect },
+    [OPT_ASPECT]         = { "ASPECT RATIO", "aspect_ratio", 5, v_aspect, v_aspect, ASPECT_DEF, apply_aspect },
     [OPT_TEXTURE_FILTER] = { "TEXTURE FILTERING", "texture_filter", 3, v_filter, l_filter, 0, apply_nothing },
     [OPT_FRAME_RATE]     = { "FRAME RATE", "frame_rate", 3, v_rate, l_rate, 0, apply_nothing },
     [OPT_VSYNC]          = { "V-SYNC", "vsync", 2, v_onoff, l_onoff, 1, apply_vsync },
@@ -519,6 +524,14 @@ double opt_aspect_ratio(void)
         wr_display_size(&dw, &dh);
         double r = dh > 0 ? (double)dw / dh : 0;
         return r >= 2.30 && r <= 2.42 ? r : 64.0 / 27.0;
+    }
+    case 4: {   /* AUTO: the display's own shape (20:9, 19.5:9, 18:9 ...; GTA 2 Android issue #5), from 4:3 to the
+                 * widest the game is made for (21:9 above: pillarboxed) */
+        int dw = 0, dh = 0;
+        wr_display_size(&dw, &dh);
+        int lo = dw < dh ? dw : dh, hi = dw < dh ? dh : dw;
+        double r = lo > 0 ? (double)hi / lo : 16.0 / 9.0;
+        return r < 4.0 / 3.0 ? 4.0 / 3.0 : r > 2.42 ? 2.42 : r;
     }
     default: return 4.0 / 3.0;
     }

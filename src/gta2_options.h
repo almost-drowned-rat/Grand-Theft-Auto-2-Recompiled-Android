@@ -13,7 +13,7 @@
 enum {
     OPT_DISPLAY_MODE,      /* WINDOWED / BORDERLESS / FULLSCREEN (hidden on Android) */
     OPT_RENDER_RES,        /* NATIVE / 480P ... 2160P */
-    OPT_ASPECT,            /* 4:3 / 16:9 / 16:10 / 21:9 */
+    OPT_ASPECT,            /* 4:3 / 16:9 / 16:10 / 21:9 / AUTO (the display's shape) */
     OPT_TEXTURE_FILTER,    /* ORIGINAL / NEAREST / BILINEAR */
     OPT_FRAME_RATE,        /* 30 / 60 INTERPOLATED / 120 INTERPOLATED (M4b) */
     OPT_VSYNC,             /* OFF / ON */
