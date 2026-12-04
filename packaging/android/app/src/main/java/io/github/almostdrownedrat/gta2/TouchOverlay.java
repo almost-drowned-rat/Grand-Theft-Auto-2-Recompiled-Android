@@ -304,8 +304,22 @@ public class TouchOverlay extends View {
         c.drawText(FACE_LETTER[i], x, y - (sym.descent() + sym.ascent()) / 2, sym);
     }
 
+    /** A new size (rotation, the game's surface changed): draw again at once (GTA 2 Android issue #3). */
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        android.util.Log.i("GTA2", "[TOUCH] controls " + ow + "x" + oh + " -> " + w + "x" + h + ", "
+                           + (getVisibility() == VISIBLE ? "visible" : "hidden") + " (mode " + mode + ", pad " + padActive + ")");
+        invalidate();
+    }
+
+    private int draws;
+
     @Override
     protected void onDraw(Canvas c) {
+        if (draws++ == 0)   // the first picture of the controls: in the log (issue #3: some phones showed none)
+            android.util.Log.i("GTA2", "[TOUCH] controls drawn first at " + getWidth() + "x" + getHeight()
+                               + " (mode " + mode + ", pad " + padActive + ", opacity " + opacity + ")");
         int al = editing ? 200 : opacity * 255 / 100;
         line.setStrokeWidth(2 * dp);
         for (int i = 0; i < N; i++) {

@@ -111,6 +111,25 @@ public class Gta2Activity extends SDLActivity {
             android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
         // no launcher in front of the game (yet): the controls are there from the start
         mOverlay.setGameRunning();
+        // the controls drawn again whenever the layout under them changes (the game's surface after a rotation or a
+        // new swapchain), and a few times while the game starts: on some phones (Xiaomi with Game Turbo, issue #3)
+        // they worked but stayed invisible until the aspect ratio was changed
+        mLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (l != ol || t != ot || r != or || b != ob) refreshControls();   // a real change only (no layout loop)
+        });
+        if (mSurface != null)
+            mSurface.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (l != ol || t != ot || r != or || b != ob) refreshControls();
+            });
+        for (int ms : new int[] { 1000, 3000, 8000 }) mLayout.postDelayed(this::refreshControls, ms);
+    }
+
+    /** The touch controls (and the BACK menu above them) to the front and drawn again. */
+    private void refreshControls() {
+        if (mOverlay == null) return;
+        mOverlay.bringToFront();
+        if (mMenu != null) mMenu.bringToFront();
+        mOverlay.invalidate();
     }
 
     @Override
@@ -139,7 +158,7 @@ public class Gta2Activity extends SDLActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) immersive();
+        if (hasFocus) { immersive(); refreshControls(); }
     }
 
     /** The display at 60 Hz where it offers it (the game paces to 60; ZOE 2026-11-21: at the Odin 2's default
