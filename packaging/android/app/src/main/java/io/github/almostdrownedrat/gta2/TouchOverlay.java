@@ -156,11 +156,19 @@ public class TouchOverlay extends View {
     /** Gta2Activity.onCreate: the game starts right away (no launcher in front of it yet). */
     void setGameRunning() {
         gameRunning = true;
-        // a gamepad already connected (the Odin 2 Portal's own controls): AUTO starts hidden
+        // a gamepad already connected (the Odin 2 Portal's own controls): AUTO starts hidden. Only a device with
+        // buttons AND a stick counts - some phones (Xiaomi, issue #3) report a button-only "gamepad" (a key or
+        // sensor device), which hid the touch controls until the first touch
         for (int id : android.view.InputDevice.getDeviceIds()) {
             android.view.InputDevice d = android.view.InputDevice.getDevice(id);
-            if (d != null && !d.isVirtual()
-                && (d.getSources() & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD)
+            if (d == null || d.isVirtual()
+                || (d.getSources() & android.view.InputDevice.SOURCE_GAMEPAD) != android.view.InputDevice.SOURCE_GAMEPAD)
+                continue;
+            boolean stick = (d.getSources() & android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK
+                && d.getMotionRange(MotionEvent.AXIS_X, android.view.InputDevice.SOURCE_JOYSTICK) != null;
+            android.util.Log.i("GTA2", "[TOUCH] input device '" + d.getName() + "' sources 0x"
+                               + Integer.toHexString(d.getSources()) + (stick ? ": a gamepad" : ": no stick, not a gamepad"));
+            if (stick)
                 padActive = true;
         }
         updateVisibility();
