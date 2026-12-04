@@ -1420,9 +1420,37 @@ static void draw_padview(X86Ctx *ctx, int sw, int sh, uint16_t font, uint16_t hi
 #define SCALE   0x3000u   /* 0.75: label and value fit the right half */
 
 /* After the game drew page 12 (its blank line): the port's lines. */
+/* Android: the on-screen keyboard covers the PLAYER line while a name is typed (issue #4) - the name being typed is
+ * shown above the keyboard, in the menu's own fonts */
+static void name_entry_panel(X86Ctx *ctx, uint32_t f)
+{
+#if defined(__ANDROID__)
+    if (!wr_mem_valid(f + 0x110u, 4) || wr_rd32(f + 0x110u) != 3 || !wr_mem_valid(f + 0xC98Cu, 20))
+        return;
+    char name[16], line[40];
+    int n = 0;
+    for (; n < 9; n++) {
+        uint16_t c = wr_rd16(f + 0xC98Cu + 2u * (uint32_t)n);
+        if (!c) break;
+        name[n] = c < 0x80 ? (char)toupper((int)c) : '#';
+    }
+    name[n] = 0;
+    snprintf(line, sizeof line, "%s%s", name, ((wr_time_ms() / 400) & 1) ? "_" : " ");
+    uint16_t font = wr_rd16(f + FE_FONT), hi = wr_rd16(FONT_HILITE);
+    gbh_port_rect(140.0f, 150.0f, 360.0f, 52.0f, 0xC0000000u);
+    const char *t = "ENTER NAME, THEN ENTER";
+    put_text(ctx, t, (640 - text_w(ctx, t, font, 0x4000u)) / 2, 156, font, 0x4000u);
+    put_text(ctx, line, (640 - text_w(ctx, name[0] ? name : "_", hi, 0x4000u)) / 2, 178, hi, 0x4000u);
+#else
+    (void)ctx; (void)f;
+#endif
+}
+
 void gta2_menu_draw(X86Ctx *ctx)
 {
     uint32_t f = fe();
+    if (f)
+        name_entry_panel(ctx, f);
     if (!f || wr_rd16(f + FE_PAGE) != PORT_PAGE || g_last_page != PORT_PAGE)
         return;
     if (!g_strbuf)
