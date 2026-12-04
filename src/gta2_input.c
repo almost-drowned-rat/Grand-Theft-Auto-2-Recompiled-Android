@@ -1418,11 +1418,13 @@ static void kmod_hook(uint8_t st[256])
 }
 
 static wr_dik_hook_fn g_key_hook;   /* the keyboard scheme's own (KEYBOARD + MOUSE, KEYBOARD CUSTOM) */
+extern void gta2_typed_keys(uint8_t st[256]);   /* gta2_manual.c: on-screen keyboard keys (Android) */
 static void dik_hook(uint8_t st[256])
 {
     if (g_key_hook)
         g_key_hook(st);
     combo_tap_keys(st);   /* + a controller modifier's tap */
+    gta2_typed_keys(st);
 }
 
 void gta2_keys_apply(void)

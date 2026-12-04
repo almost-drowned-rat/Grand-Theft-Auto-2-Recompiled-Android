@@ -514,6 +514,15 @@ int opt_visible(int id)
     return id >= 0 && id < OPT_COUNT;
 }
 
+/* the display's size; Android: from the activity (GTA2_DISPLAY_SIZE) - the options are read before SDL knows the
+ * display, wr_display_size would say 1920x1080 then */
+static void display_wh(int *w, int *h)
+{
+    const char *e = getenv("GTA2_DISPLAY_SIZE");
+    if (!e || sscanf(e, "%dx%d", w, h) != 2 || *w <= 0 || *h <= 0)
+        wr_display_size(w, h);
+}
+
 double opt_aspect_ratio(void)
 {
     switch (g_val[OPT_ASPECT]) {
@@ -521,14 +530,14 @@ double opt_aspect_ratio(void)
     case 2: return 16.0 / 10.0;
     case 3: {   /* 21:9 = the display's own ratio when it is an ultrawide, else 64:27 */
         int dw = 0, dh = 0;
-        wr_display_size(&dw, &dh);
+        display_wh(&dw, &dh);
         double r = dh > 0 ? (double)dw / dh : 0;
         return r >= 2.30 && r <= 2.42 ? r : 64.0 / 27.0;
     }
     case 4: {   /* AUTO: the display's own shape (20:9, 19.5:9, 18:9 ...; GTA 2 Android issue #5), from 4:3 to the
                  * widest the game is made for (21:9 above: pillarboxed) */
         int dw = 0, dh = 0;
-        wr_display_size(&dw, &dh);
+        display_wh(&dw, &dh);
         int lo = dw < dh ? dw : dh, hi = dw < dh ? dh : dw;
         double r = lo > 0 ? (double)hi / lo : 16.0 / 9.0;
         return r < 4.0 / 3.0 ? 4.0 / 3.0 : r > 2.42 ? 2.42 : r;

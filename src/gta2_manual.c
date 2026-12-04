@@ -199,6 +199,52 @@ void sub_00461960(RECOMP_PARAMS)
 /* 0x0045A320 the frontend (menus) loop step: a frame when timeGetTime
  * reaches [this+0xC9C8], else it returns at once and WinMain calls it again
  * - a spin at 100 % of a core. Same wrapper: sleep up to the deadline. */
+/* The on-screen keyboard (Android name entry, GTA 2 Android issue #4) sends every key as a press and a release at
+ * once - the menu reads the key state once a frame and missed them. Its keys queue here and each is held down
+ * for 70 ms, then 50 ms up, one after the other (read through the port's key hook, gta2_input.c dik_hook). */
+static SDL_AtomicInt g_typing_on;
+#define TYPED_N 64
+static uint8_t g_typed[TYPED_N];
+static SDL_AtomicInt g_typed_w, g_typed_r;
+
+#if defined(__ANDROID__)
+static bool SDLCALL typed_watch(void *u, SDL_Event *e)
+{
+    (void)u;
+    if (e->type != SDL_EVENT_KEY_DOWN || e->key.repeat || !SDL_GetAtomicInt(&g_typing_on))
+        return true;
+    uint8_t vk, dik;
+    if (!wr_key_from_sdl((int)e->key.scancode, &vk, &dik) || !dik)
+        return true;
+    int w = SDL_GetAtomicInt(&g_typed_w);
+    if (w - SDL_GetAtomicInt(&g_typed_r) < TYPED_N) {
+        g_typed[w % TYPED_N] = dik;
+        SDL_SetAtomicInt(&g_typed_w, w + 1);
+    }
+    return true;
+}
+#endif
+
+void gta2_typed_keys(uint8_t st[256])
+{
+    static uint8_t cur;
+    static uint32_t t0;
+    uint32_t now = wr_time_ms();
+    if (cur) {
+        uint32_t el = now - t0;
+        if (el < 70) { st[cur] = 0x80; return; }
+        if (el < 120) return;
+        cur = 0;
+    }
+    int r = SDL_GetAtomicInt(&g_typed_r);
+    if (r != SDL_GetAtomicInt(&g_typed_w)) {
+        cur = g_typed[r % TYPED_N];
+        SDL_SetAtomicInt(&g_typed_r, r + 1);
+        t0 = now;
+        st[cur] = 0x80;
+    }
+}
+
 extern void sub_0045A320_gen(RECOMP_PARAMS);
 uint32_t g_gta2_frontend_ms;   /* last frontend step: the menus are on screen */
 
@@ -242,6 +288,10 @@ void sub_0045A320(RECOMP_PARAMS)
                 SDL_free(ws);
             }
             if (w) {
+                static int watching;
+                if (!watching) { SDL_AddEventWatch(typed_watch, NULL); watching = 1; }
+                SDL_SetAtomicInt(&g_typing_on, want);
+                if (!want) SDL_SetAtomicInt(&g_typed_r, SDL_GetAtomicInt(&g_typed_w));   /* drop what is left */
                 if (want) {
                     /* every key straight to the game: no suggestions / composing (they held the letters back),
                      * capitals (the game's names are upper case) - Android input type: text, visible password,

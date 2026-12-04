@@ -67,6 +67,17 @@ public class Gta2Activity extends SDLActivity {
         } catch (ErrnoException e) {
             Log.w(TAG, "setenv: " + e);
         }
+        // the display's size for ASPECT RATIO AUTO (issue #5): the game reads its options before SDL knows the display
+        try {
+            android.graphics.Rect b = getWindowManager().getMaximumWindowMetrics().getBounds();
+            int w = Math.max(b.width(), b.height()), h = Math.min(b.width(), b.height());
+            Os.setenv("GTA2_DISPLAY_SIZE", w + "x" + h, true);
+            Log.i(TAG, "display " + w + "x" + h);
+        } catch (Throwable e) {   // (getMaximumWindowMetrics: Android 11+)
+            android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+            try { Os.setenv("GTA2_DISPLAY_SIZE", Math.max(m.widthPixels, m.heightPixels) + "x"
+                            + Math.min(m.widthPixels, m.heightPixels), true); } catch (ErrnoException ignored) { }
+        }
         // measurements without a rebuild (as Orta's loader): <external files>/dev_env.txt, KEY=VALUE a line, set for
         // the game (lines starting with # ignored) - a developer's aid; a player never has the file
         java.io.File devEnv = new java.io.File(getExternalFilesDir(null), "dev_env.txt");

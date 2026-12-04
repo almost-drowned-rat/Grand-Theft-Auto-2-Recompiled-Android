@@ -1435,12 +1435,14 @@ static void name_entry_panel(X86Ctx *ctx, uint32_t f)
         name[n] = c < 0x80 ? (char)toupper((int)c) : '#';
     }
     name[n] = 0;
+    if (!g_strbuf)   /* text_w writes into it (the menu's own draw allocates it only after this) */
+        g_strbuf = wr_galloc(256);
     snprintf(line, sizeof line, "%s%s", name, ((wr_time_ms() / 400) & 1) ? "_" : " ");
     uint16_t font = wr_rd16(f + FE_FONT), hi = wr_rd16(FONT_HILITE);
-    gbh_port_rect(140.0f, 150.0f, 360.0f, 52.0f, 0xC0000000u);
+    gbh_port_rect(120.0f, 116.0f, 400.0f, 58.0f, 0xC0000000u);   /* above the keyboard (it covers ~60 % from below) */
     const char *t = "ENTER NAME, THEN ENTER";
-    put_text(ctx, t, (640 - text_w(ctx, t, font, 0x4000u)) / 2, 156, font, 0x4000u);
-    put_text(ctx, line, (640 - text_w(ctx, name[0] ? name : "_", hi, 0x4000u)) / 2, 178, hi, 0x4000u);
+    put_text(ctx, t, (640 - text_w(ctx, t, font, 0x4000u)) / 2, 120, font, 0x4000u);
+    put_text(ctx, line, (640 - text_w(ctx, name[0] ? name : "_", hi, 0x4000u)) / 2, 144, hi, 0x4000u);
 #else
     (void)ctx; (void)f;
 #endif
