@@ -14,15 +14,15 @@ compiled **on your device** once, and then it plays - with a gamepad, a handheld
 
 > **AI disclosure:** AI assistance yes (Claude Code by Anthropic).
 
-> **Early release, tested on one device.** I have tested this port only on an AYN Odin 2 Portal (Snapdragon 8 Gen 2,
-> Adreno 740). Other devices may work, but I could not test them; reports are welcome.
+> **Early release, tested on two devices.** I have tested this port on an AYN Odin 2 Portal and a Samsung Galaxy S23
+> (both Snapdragon 8 Gen 2, Adreno 740). Other devices may work, but I could not test them; reports are welcome.
 
 ---
 
 ## Status
 
-**v0.6.5** - based on
-[Grand Theft Auto 2 Recompiled v0.9.4](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v0.9.4)
+**v0.7.0** - based on
+[Grand Theft Auto 2 Recompiled v1.1.0](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v1.1.0)
 (Windows / Linux). Download the APK from
 [Releases](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android/releases) and install it
 (Android 10+, arm64). It is signed with the project's own key - every later update installs over it and keeps your
@@ -34,13 +34,14 @@ To get updates automatically, add this repository to [Obtainium](https://github.
 | Device | Chip / GPU | Driver | Result |
 |---|---|---|---|
 | AYN Odin 2 Portal (Android 13) | Snapdragon 8 Gen 2 / Adreno 740 | system driver | runs; first start about 4 minutes |
+| Samsung Galaxy S23 (Android 17) | Snapdragon 8 Gen 2 / Adreno 740 | system driver | runs (touch controls, on-screen keyboard, 19.5:9 with AUTO) |
 
 ## Features
 
 - **RECOMP OPTIONS** in the game's own options menu (no separate settings program):
-  - **Rendering:** display mode (borderless / fullscreen / windowed), render resolution, texture filtering, frame
-    rate, aspect ratio 4:3 / 16:9 / 16:10 / 21:9 (real widescreen: you see more of the city, nothing is stretched;
-    menus stay 4:3)
+  - **Rendering:** render resolution, texture filtering, frame rate, aspect ratio 4:3 / 16:9 / 16:10 / 21:9 /
+    AUTO (AUTO, the default on Android: the display's own shape, e.g. 20:9 or 19.5:9; real widescreen: you see more
+    of the city, nothing is stretched; menus stay 4:3). The game always fills the whole screen (no window modes)
   - **Frame rate:** 30 (original), 60 or 120 interpolated - the game logic keeps its original 30 ticks per second,
     the frames in between are drawn from it, so the game never runs faster
   - **Performance:** V-Sync, FPS counter, frame time, game speed
@@ -100,7 +101,8 @@ To get updates automatically, add this repository to [Obtainium](https://github.
   texts, sounds) - nothing in the game's own folder is changed; a folder name starting with `_` switches it off.
   RECOMP OPTIONS > MODS lists them, switches each on or off and shows each mod's own options. A mod can bring its own
   code (a `.dll` on Windows, a `.so` on Linux) through the mod API, so new features no longer need a pull request:
-  [docs/mods.md](docs/mods.md)
+  [docs/mods.md](docs/mods.md). On Android only mods without code work: Android does not run code from the app's
+  shared folder
 - **MIXTAPE**, a radio station of your own: put your music (MP3, FLAC, Ogg Vorbis, WAV) into album folders under
   `media/`; it plays on like a radio station after the game's stations. All albums or one, in order or shuffled.
 - **Languages:** English and Spanish come with the game. The translations pack adds **German, French, Italian, Polish,
@@ -142,10 +144,12 @@ original. After an app update the game is built again from that copy - no need t
 
 - **Controls:** any gamepad (also the Odin's built-in controls) or the **touch buttons**; rumble on the pad you used
   last, or the device's own vibration.
+- **Player name:** on the PLAYER line press A (or Enter) - the on-screen keyboard opens, the name shows above it,
+  Enter on the keyboard confirms it.
 - **BACK** (the system back gesture / button) opens the side menu: **Back to the game**, **Controls** (touch
   buttons, layout, size, opacity), **Settings** (Saves: import / export, Export log, Soundtracks, Shaders, Graphics driver).
 - **RECOMP OPTIONS** in the game's own options menu: render resolution, texture filtering, frame rate (30 / 60 /
-  120 interpolated), aspect ratio (4:3 / 16:9 / 16:10 / 21:9, real widescreen), V-Sync, FPS counter, enhancements
+  120 interpolated), aspect ratio (4:3 / 16:9 / 16:10 / 21:9 / AUTO, real widescreen), V-Sync, FPS counter, enhancements
   (a **minimap** with its own switches and a map of the whole district in the pause menu, a steady manual camera, a day / night cycle, save anywhere,
   analogue steering, sprint presets, the old GTA 2 Manager's gameplay settings), cheats, language, controls (classic / modern / own mapping in three profiles),
   MIXTAPE (your own music as a radio station: put album
