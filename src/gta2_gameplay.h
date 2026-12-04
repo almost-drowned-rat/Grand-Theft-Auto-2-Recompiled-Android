@@ -14,6 +14,7 @@ void gta2_sprite_look(uint32_t sprite, float *scale, float *tint, float *alpha);
 void gta2_peds_game_start(X86Ctx *ctx, uint32_t manager);   /* after sub_004416B0 (its return value) */
 int  gta2_ped_factor(void);
 int  gta2_peds_spawn_ok(void);
+int  gta2_peds_grow(X86Ctx *ctx);   /* the ped pool ran empty: 64 more (issue #19) */
 void gta2_peds_live(X86Ctx *ctx);          /* between loop steps */
 extern int g_gta2_peds_pending;
 int  gta2_traffic_factor(void);

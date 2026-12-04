@@ -203,3 +203,61 @@ out:
     free(sty);
     return img;
 }
+
+/* OFFICIAL SYMBOLS (maintainer 2026-12-03): code object sprites of the .sty, each fitted (aspect kept, centred) into
+ * a cell x cell square of an atlas 8 cells wide; RGBA, R in the low byte, index 0 see-through. The file's SPRB holds
+ * the counts (car, ped, code, ...): code object k is sprite cars + peds + k; a sprite's palette is virtual palette
+ * PALB tiles + its sprite number. */
+uint32_t *gta2_radar_build_sprites(const char *sty_host, const int *frames, int n, int cell)
+{
+    size_t sn = 0;
+    unsigned char *sty = read_all(sty_host, &sn);
+    uint32_t *img = NULL;
+    if (!sty || n <= 0 || cell <= 0)
+        goto out;
+    size_t plen = 0, xlen = 0, glen = 0, ilen = 0, blen = 0, pblen = 0;
+    style s = { 0 };
+    s.ppal = chunk(sty, sn, "GBST", "PPAL", &plen);
+    s.palx = chunk(sty, sn, "GBST", "PALX", &xlen);
+    const unsigned char *sprg = chunk(sty, sn, "GBST", "SPRG", &glen), *sprx = chunk(sty, sn, "GBST", "SPRX", &ilen);
+    const unsigned char *sprb = chunk(sty, sn, "GBST", "SPRB", &blen), *palb = chunk(sty, sn, "GBST", "PALB", &pblen);
+    s.nppal = plen;
+    if (!s.ppal || !s.palx || xlen < 32768 || !sprg || !sprx || !sprb || blen < 12 || !palb || pblen < 2)
+        goto out;
+    int rows = (n + 7) / 8, w = 8 * cell, h = rows * cell;
+    img = calloc((size_t)w * (size_t)h, sizeof(uint32_t));
+    if (!img)
+        goto out;
+    uint32_t code0 = (uint32_t)rd16le(sprb) + rd16le(sprb + 2);
+    uint32_t user0 = code0 + rd16le(sprb + 4) + rd16le(sprb + 6);   /* the HUD's own sprites, after code and map objects */
+    uint32_t tiles = rd16le(palb), nspr = (uint32_t)(ilen / 8);
+    for (int k = 0; k < n; k++) {
+        if (frames[k] < 0)
+            continue;
+        int turn = frames[k] >> 16 & 1;   /* turned a quarter anticlockwise (the legend's weapon lies, maintainer 2026-12-03) */
+        uint32_t sp = (frames[k] & 0x20000 ? user0 : code0) + (uint32_t)(frames[k] & 0xFFFF);
+        if (sp >= nspr)
+            continue;
+        const unsigned char *e = sprx + 8 * (size_t)sp;
+        uint32_t ptr = rd32le(e);
+        int sw = e[4], sh = e[5];
+        if (!sw || !sh || (size_t)ptr + (size_t)(sh - 1) * 256 + (size_t)sw > glen || tiles + sp >= 16384)
+            continue;
+        uint32_t pal = rd16le(s.palx + 2 * (size_t)(tiles + sp));
+        float f = (float)cell / (float)(sw > sh ? sw : sh);
+        int dw = (int)((float)sw * f), dh = (int)((float)sh * f);
+        int ow = turn ? dh : dw, oh = turn ? dw : dh;   /* the size in the cell */
+        int ox = (k % 8) * cell + (cell - ow) / 2, oy = (k / 8) * cell + (cell - oh) / 2;
+        for (int y = 0; y < dh; y++)
+            for (int x = 0; x < dw; x++) {
+                uint32_t c = sprg[ptr + (size_t)(int)((float)y / f) * 256 + (size_t)(int)((float)x / f)];
+                if (!c)   /* index 0: see-through */
+                    continue;
+                int tx = turn ? y : x, ty = turn ? dw - 1 - x : y;
+                img[(size_t)(oy + ty) * (size_t)w + (size_t)(ox + tx)] = pal_colour(&s, pal, c);
+            }
+    }
+out:
+    free(sty);
+    return img;
+}

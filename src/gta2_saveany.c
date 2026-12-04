@@ -358,6 +358,8 @@ int gta2_saveany_load(X86Ctx *ctx, uint32_t fe)
         return 0;
     g_load_pos = read_saved_pos();   /* the exact spot: the game's spawn moves it (see gta2_saveany_game_running) */
     wr_wr8(fe + 0xEDF4, 0x10);   /* "start the game", as RESUME SAVED STATUS (0x459A11) */
+    extern uint8_t g_gta2_fe_bg;
+    g_gta2_fe_bg = 0x10;   /* a loaded game: DAY / NIGHT starts at a random hour */
     wr_wr32(fe + 0x110, 2);
     g_clear_name = 1;
     wr_log("load game: player\\anyslot%u.svg", slot);

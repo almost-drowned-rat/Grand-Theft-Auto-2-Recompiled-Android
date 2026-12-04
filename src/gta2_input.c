@@ -30,7 +30,9 @@ enum { ACT_UP, ACT_DOWN, ACT_LEFT, ACT_RIGHT, ACT_ATTACK, ACT_ENTER, ACT_JUMP, A
         * going round at the end - one button reaches every step */
        ACT_CAMERA, ACT_ZOOM_IN, ACT_ZOOM_OUT,
        /* ANALOGUE: attack with the weapon put away (gta2_punch_pressed) */
-       ACT_PUNCH };
+       ACT_PUNCH,
+       /* OPEN MAP (maintainer 2026-12-03): the pause menu's MAP page at once; read by the port (gta2_map_key_pressed) */
+       ACT_MAP };
 
 static const uint8_t k_default_dik[ACT_N] = { 0xC8, 0xD0, 0xCB, 0xCD, 0x1D, 0x1C, 0x39, 0x2C, 0x2D, 0x0F, 0x38, 0x36 };
 
@@ -80,13 +82,15 @@ static uint8_t map_menu(int control)
  * stick and  walk where it points          steer (left / right)
  * d-pad      (8 directions on the d-pad)
  * R-stick    turn / aim                    left / right: radio previous / next
- * A          sprint (1.5 s, every 10 s)      gas
- * X          attack                        brake / reverse
- * B          jump                          handbrake
+ * A          sprint (1.5 s, every 10 s)      handbrake
+ * X          punch (PUNCH on)              camera
+ * B          jump                          attack (also the right stick)
  * L3         special 3                     special 3
  * R3         special 1                     special 1
- * R2         attack                        attack
- * L2         special 2                     special 1
+ * R2         attack                        gas (analogue)
+ * L2         camera                        brake / reverse (analogue)
+ * d-pad      walk                          left / right: radio
+ * (2026-12-03, maintainer: MODERN = the trigger layout of issues #12 / #14 and PR #7; k_mslot is the source)
  * Y          enter                         exit
  * LB / RB    previous / next weapon
  * Select special 2, START the menu
@@ -131,9 +135,16 @@ enum { MF_SPRINT, MF_ATTACK, MF_JUMP, MF_ENTER, MF_PREV, MF_NEXT, MF_SP1, MF_SP2
        MK_CAMERA, MK_ZIN, MK_ZOUT,
        MF_PUNCH,   /* ENHANCEMENTS > PUNCH (PR #7; maintainer 2026-11-28): on foot, X by default; appended - the saved
                     * mbind_<n> of the slots before keep their numbers */
-       MC_RADIO_NEXT, MC_RADIO_PREV,   /* PR #7's d-pad radio as a choice (maintainer 2026-11-28): unbound by default -
-                                        * the right stick keeps the radio until a button is chosen */
+       MC_RADIO_NEXT, MC_RADIO_PREV,   /* PR #7's d-pad radio (maintainer 2026-11-28; on the d-pad since 2026-12-03) */
+       /* 2026-12-03 (maintainer): the camera in a car apart (L2 brakes there), and walking / steering by direction, so
+        * every function is free to map; appended - the saved numbers of the slots before stay */
+       MC_CAMERA, MF_WALK_UP, MF_WALK_DOWN, MF_WALK_LEFT, MF_WALK_RIGHT, MC_STEER_LEFT, MC_STEER_RIGHT,
+       MK_MAP,   /* OPEN MAP (maintainer 2026-12-03), on no button at first; appended */
        MS_N };
+#define MS_N_OLD 25   /* MS_N before 2026-12-03: KEYBOARD's own slots (KM_*) were stored after it */
+/* a binding of "the right stick, any direction" (MODERN's car ATTACK, issue #12 / PR #7): beside WR_PAD_N, below
+ * COMBO_BASE */
+#define CTL_RS_ANY 62
 #define CTX_FOOT 1
 #define CTX_CAR  2
 static const struct { const char *label; int ctl, ctx, act; } k_mslot[MS_N] = {
@@ -146,23 +157,48 @@ static const struct { const char *label; int ctl, ctx, act; } k_mslot[MS_N] = {
     [MF_SP1] = { "SPECIAL 1", WR_PAD_RSTICK, CTX_FOOT, ACT_SPECIAL },
     [MF_SP2] = { "SPECIAL 2", WR_PAD_BACK, CTX_FOOT, ACT_SPECIAL2 },
     [MF_SP3] = { "SPECIAL 3", WR_PAD_LSTICK, CTX_FOOT, ACT_STATUS },
-    [MC_GAS] = { "GAS", WR_PAD_SOUTH, CTX_CAR, ACT_UP },
-    [MC_BRAKE] = { "BRAKE / REVERSE", WR_PAD_WEST, CTX_CAR, ACT_DOWN },
-    [MC_HB] = { "HANDBRAKE", WR_PAD_EAST, CTX_CAR, ACT_JUMP },
-    [MC_ATTACK] = { "ATTACK", WR_PAD_RT, CTX_CAR, ACT_ATTACK },
+    /* MODERN in a car since 2026-12-03 (maintainer; issues #12, #14, PR #7): R2 gas, L2 brake (analogue), A handbrake,
+     * the right stick fires, the d-pad's left / right the radio, X the camera */
+    [MC_GAS] = { "GAS", WR_PAD_RT, CTX_CAR, ACT_UP },
+    [MC_BRAKE] = { "BRAKE / REVERSE", WR_PAD_LT, CTX_CAR, ACT_DOWN },
+    [MC_HB] = { "HANDBRAKE", WR_PAD_SOUTH, CTX_CAR, ACT_JUMP },
+    [MC_ATTACK] = { "ATTACK", CTL_RS_ANY, CTX_CAR, ACT_ATTACK },
     [MC_EXIT] = { "EXIT VEHICLE", WR_PAD_NORTH, CTX_CAR, ACT_ENTER },
     [MC_PREV] = { "PREVIOUS WEAPON", WR_PAD_LB, CTX_CAR, ACT_PREV },
     [MC_NEXT] = { "NEXT WEAPON", WR_PAD_RB, CTX_CAR, ACT_NEXT },
     [MC_SP1] = { "SPECIAL 1", WR_PAD_RSTICK, CTX_CAR, ACT_SPECIAL },
     [MC_SP2] = { "SPECIAL 2", WR_PAD_BACK, CTX_CAR, ACT_SPECIAL2 },
     [MC_SP3] = { "SPECIAL 3", WR_PAD_LSTICK, CTX_CAR, ACT_STATUS },
-    [MK_CAMERA] = { "CAMERA", WR_PAD_LT, CTX_FOOT | CTX_CAR, ACT_CAMERA },
+    [MK_CAMERA] = { "CAMERA ON FOOT", WR_PAD_LT, CTX_FOOT, ACT_CAMERA },
     [MK_ZIN] = { "ZOOM IN", -1, CTX_FOOT | CTX_CAR, ACT_ZOOM_IN },
     [MK_ZOUT] = { "ZOOM OUT", -1, CTX_FOOT | CTX_CAR, ACT_ZOOM_OUT },
     [MF_PUNCH] = { "PUNCH", WR_PAD_WEST, CTX_FOOT, ACT_PUNCH },   /* only with ENHANCEMENTS > PUNCH */
-    [MC_RADIO_NEXT] = { "RADIO NEXT", -1, CTX_CAR, ACT_RADIO_NEXT },
-    [MC_RADIO_PREV] = { "RADIO PREVIOUS", -1, CTX_CAR, ACT_RADIO_PREV },
+    [MC_RADIO_NEXT] = { "RADIO NEXT", WR_PAD_DPAD_RIGHT, CTX_CAR, ACT_RADIO_NEXT },
+    [MC_RADIO_PREV] = { "RADIO PREVIOUS", WR_PAD_DPAD_LEFT, CTX_CAR, ACT_RADIO_PREV },
+    [MC_CAMERA] = { "CAMERA IN A CAR", WR_PAD_WEST, CTX_CAR, ACT_CAMERA },
+    [MF_WALK_UP] = { "WALK UP", WR_PAD_LEFT_STICK_UP, CTX_FOOT, ACT_UP },
+    [MF_WALK_DOWN] = { "WALK DOWN", WR_PAD_LEFT_STICK_DOWN, CTX_FOOT, ACT_DOWN },
+    [MF_WALK_LEFT] = { "WALK LEFT", WR_PAD_LEFT_STICK_LEFT, CTX_FOOT, ACT_LEFT },
+    [MF_WALK_RIGHT] = { "WALK RIGHT", WR_PAD_LEFT_STICK_RIGHT, CTX_FOOT, ACT_RIGHT },
+    [MC_STEER_LEFT] = { "STEER LEFT", WR_PAD_LEFT_STICK_LEFT, CTX_CAR, ACT_LEFT },
+    [MC_STEER_RIGHT] = { "STEER RIGHT", WR_PAD_LEFT_STICK_RIGHT, CTX_CAR, ACT_RIGHT },
+    [MK_MAP] = { "OPEN MAP", -1, CTX_FOOT | CTX_CAR, ACT_MAP },
 };
+/* the second binding of each function (maintainer 2026-12-03: "double bindings must be possible" - the stick and the
+ * d-pad both walk, as before); -1 none */
+static int ctl2_default(int i)
+{
+    switch (i) {
+    case MF_WALK_UP: return WR_PAD_DPAD_UP;
+    case MF_WALK_DOWN: return WR_PAD_DPAD_DOWN;
+    case MF_WALK_LEFT: return WR_PAD_DPAD_LEFT;
+    case MF_WALK_RIGHT: return WR_PAD_DPAD_RIGHT;
+    case MC_ATTACK: return WR_PAD_EAST;   /* B fires too (the keyboard as a controller has no right stick: L) */
+    default: return -1;
+    }
+}
+static int is_walk_slot(int i) { return i >= MF_WALK_UP && i <= MF_WALK_RIGHT; }
+
 
 static int is_dpad(int c)
 {
@@ -176,7 +212,8 @@ static int modern_button(int c)
            c == WR_PAD_RB || c == WR_PAD_LT || c == WR_PAD_RT || c == WR_PAD_LSTICK || c == WR_PAD_RSTICK ||
            c == WR_PAD_BACK;
 }
-static int g_mbind[MS_N];   /* the button each function is on, -1 none */
+static int g_mbind[2][MS_N];   /* the button each function is on (first, second binding), -1 none */
+static int g_col;   /* CUSTOM MAPPING: the binding column being set (0 first, 1 second) */
 static int g_mbind_loaded;
 
 /* ---- PROFILE 1..3 (maintainer 2026-11-27): each keeps a whole mapping - MODERN's layout, CUSTOM's
@@ -227,7 +264,11 @@ static int is_rstick(int c)
  * for IN A CAR functions (gta2_bind_set_pad): on foot the right stick aims */
 /* v0.9.1 (maintainer 2026-11-28): the left stick's up / down too - in a car nobody walks, so GAS / BRAKE may go there
  * (IN A CAR functions only, as the right stick) */
-static int is_lstick_ud(int c) { return c == WR_PAD_LEFT_STICK_UP || c == WR_PAD_LEFT_STICK_DOWN; }
+static int is_lstick(int c)
+{
+    return c == WR_PAD_LEFT_STICK_UP || c == WR_PAD_LEFT_STICK_DOWN || c == WR_PAD_LEFT_STICK_LEFT ||
+           c == WR_PAD_LEFT_STICK_RIGHT;
+}
 
 /* ---- button combinations (maintainer 2026-11-28, v0.9.1: "so everything can go on the controller") -------------
  * A binding is one control (0 .. 63) or a combination: hold MOD, press BTN, stored as (MOD + 1) * 64 + BTN - the
@@ -252,11 +293,13 @@ static void bind_name(int v, char *out, size_t cap)
 {
     if (v >= COMBO_BASE)
         snprintf(out, cap, "%s + %s", wr_pad_control_name(combo_mod(v)), wr_pad_control_name(combo_btn(v)));
+    else if (v == CTL_RS_ANY)
+        snprintf(out, cap, "R-STICK");
     else
         snprintf(out, cap, "%s", v >= 0 ? wr_pad_control_name(v) : "-");
 }
 
-static int mslot_plain(int c) { return modern_button(c) || is_dpad(c) || is_rstick(c) || is_lstick_ud(c); }
+static int mslot_plain(int c) { return modern_button(c) || is_dpad(c) || is_rstick(c) || is_lstick(c) || c == CTL_RS_ANY; }
 static int mslot_takes(int c) { return c == -1 || mslot_plain(c) || combo_valid(c, mslot_plain); }
 
 static void mbind_load(void)
@@ -268,17 +311,28 @@ static void mbind_load(void)
         char key[24];
         pkey(key, sizeof key, "mbind", i);
         int c = stock() ? k_mslot[i].ctl : wr_settings_get_int(key, k_mslot[i].ctl);
-        g_mbind[i] = mslot_takes(c) ? c : k_mslot[i].ctl;
+        g_mbind[0][i] = mslot_takes(c) ? c : k_mslot[i].ctl;
+        pkey(key, sizeof key, "mbind2", i);
+        c = stock() ? ctl2_default(i) : wr_settings_get_int(key, ctl2_default(i));
+        g_mbind[1][i] = mslot_takes(c) ? c : ctl2_default(i);
     }
 }
 
 /* issue #12 (maintainer 2026-11-28): the button function i is on in play - CUSTOM's own (g_mbind: the CUSTOM MAPPING
  * page, PROFILE 1-3), MODERN's fixed layout (the defaults) otherwise */
-static int mb(int i)
+static int mbc(int col, int i)
 {
     mbind_load();
-    return i < 0 || i >= MS_N ? -1 : SCHEME_IS(SCHEME_CUSTOM) ? g_mbind[i] : k_mslot[i].ctl;
+    if (i < 0 || i >= MS_N)
+        return -1;
+    if (SCHEME_IS(SCHEME_CUSTOM))
+        return g_mbind[col][i];
+    return col ? ctl2_default(i) : k_mslot[i].ctl;
 }
+static int mb(int i) { return mbc(0, i); }
+static int mb2(int i) { return mbc(1, i); }
+/* binding value v takes control c (CTL_RS_ANY: every direction of the right stick) */
+static int bind_is(int v, int c) { return v == c || (v == CTL_RS_ANY && is_rstick(c)); }
 
 /* the function on button c in this situation (on foot / in a car), -1 none */
 static int modern_slot(int c, int driving)
@@ -287,7 +341,7 @@ static int modern_slot(int c, int driving)
         return -1;
     int ctx = driving ? CTX_CAR : CTX_FOOT;
     for (int i = 0; i < MS_N; i++)
-        if (mb(i) == c && (k_mslot[i].ctx & ctx))
+        if ((bind_is(mb(i), c) || bind_is(mb2(i), c)) && (k_mslot[i].ctx & ctx))
             return i;
     return -1;
 }
@@ -325,6 +379,8 @@ static int extra_act(int c, int driving)
 static int mslot_act(int s)   /* the game action of MODERN function s */
 {
     int a = k_mslot[s].act;
+    if (is_walk_slot(s) && SCHEME_MODERNISH())
+        return ACT_UP;   /* the modern walking: "forward" while pushed, the direction from gta2_walk_vector */
     if (a == ACT_PUNCH && !opt_get(OPT_PUNCH))
         return -1;
     return a == ACT_SPRINT && !opt_get(OPT_SPRINT) ? ACT_JUMP : a;
@@ -337,6 +393,8 @@ static int modern_act(int c, int driving)
         return mslot_act(s);
     if (modern_button(c))
         return -1;
+    if (SCHEME_IS(SCHEME_CUSTOM))
+        return -1;   /* 2026-12-03: CUSTOM walks and steers only where WALK / STEER are mapped (the sticks too) */
     if (!driving && !SCHEME_MODERNISH())   /* CUSTOM, MOVEMENT CLASSIC: on foot the stick / d-pad as in CLASSIC */
         switch (c) {
         case WR_PAD_DPAD_UP: case WR_PAD_LEFT_STICK_UP: case WR_PAD_DPAD_DOWN: case WR_PAD_LEFT_STICK_DOWN:
@@ -348,6 +406,8 @@ static int modern_act(int c, int driving)
 }
 
 static int modern_fn_button(int slot) { return mb(slot); }   /* the button a function is on in play (-1 none) */
+static int bind_down(int v);
+static int slot_down(int slot) { return bind_down(mb(slot)) || bind_down(mb2(slot)); }   /* either binding held */
 
 static uint8_t g_dik[ACT_N];
 static uint32_t g_dik_time;
@@ -387,8 +447,24 @@ static const uint8_t k_kslot_default[KS_N] = {
     [MK_CAMERA] = 0x2C /* Z */, [MK_ZIN] = 0, [MK_ZOUT] = 0, [MF_PUNCH] = 0x2D /* X */,
     [KM_UP] = 0x11 /* W */, [KM_DOWN] = 0x1F /* S */, [KM_LEFT] = 0x1E /* A */, [KM_RIGHT] = 0x20 /* D */,
     [KM_RADIO_NEXT] = 0xCD /* Right */, [KM_RADIO_PREV] = 0xCB /* Left */, [KM_MENU] = 0x1C /* Return */,
+    [MC_CAMERA] = 0x2C /* Z */, [MC_STEER_LEFT] = 0x1E /* A */, [MC_STEER_RIGHT] = 0x20 /* D */,
+    /* MF_WALK_*: the keyboard walks with KM_UP .. KM_RIGHT */
 };
-static uint8_t g_kbind[KS_N];
+/* second keys (2026-12-03): the arrows walk too */
+static uint8_t kslot2_default(int i)
+{
+    return i == KM_UP ? 0xC8 : i == KM_DOWN ? 0xD0 : i == KM_LEFT ? 0xCB : i == KM_RIGHT ? 0xCD : 0;
+}
+/* a keyboard slot's number in settings.ini: the KM_* ones keep theirs from before the slots of 2026-12-03 */
+static int kstore(int i)
+{
+    if (i < MS_N_OLD)
+        return i;
+    if (i < MS_N)
+        return MS_N_OLD + (KS_N - MS_N) + (i - MS_N_OLD);   /* the new pad slots after the old KM_* */
+    return MS_N_OLD + (i - MS_N);
+}
+static uint8_t g_kbind[2][KS_N];
 static int g_kbind_loaded;
 
 /* maintainer 2026-11-27: the presets CLASSIC / MODERN / KEYBOARD + MOUSE stay; the keyboard's CUSTOM MAPPING page
@@ -399,7 +475,8 @@ static int kb_custom(void) { return opt_get(OPT_KEY_SCHEME) == KEY_SCHEME_CUSTOM
 
 static const char *kslot_label(int i)
 {
-    static const char *const k[] = { "UP", "DOWN", "LEFT", "RIGHT", "RADIO NEXT", "RADIO PREVIOUS", "MENU" };
+    static const char *const k[] = { "WALK UP", "WALK DOWN", "WALK LEFT", "WALK RIGHT", "RADIO NEXT", "RADIO PREVIOUS",
+                                     "MENU" };
     return i >= 0 && i < MS_N ? k_mslot[i].label : i >= MS_N && i < KS_N ? k[i - MS_N] : "";
 }
 
@@ -407,6 +484,8 @@ static int kslot_ctx(int i)
 {
     if (i >= 0 && i < MS_N)
         return k_mslot[i].ctx;
+    if (i >= KM_UP && i <= KM_RIGHT)
+        return CTX_FOOT;   /* 2026-12-03: walking only; a car steers with STEER LEFT / RIGHT */
     return i == KM_RADIO_NEXT || i == KM_RADIO_PREV ? CTX_CAR : CTX_FOOT | CTX_CAR;
 }
 
@@ -415,18 +494,30 @@ static void kbind_load(void)
     if (g_kbind_loaded)
         return;
     g_kbind_loaded = 1;
-    for (int i = 0; i < KS_N; i++) {
-        char key[24];
-        pkey(key, sizeof key, "kbind", i);
-        int v = stock() ? k_kslot_default[i] : wr_settings_get_int(key, k_kslot_default[i]);
-        g_kbind[i] = v >= 0 && v < 256 && v != 0x01 ? (uint8_t)v : k_kslot_default[i];   /* Esc: the pause */
-    }
+    for (int col = 0; col < 2; col++)
+        for (int i = 0; i < KS_N; i++) {
+            char key[24];
+            pkey(key, sizeof key, col ? "kbind2" : "kbind", kstore(i));
+            int d = col ? kslot2_default(i) : k_kslot_default[i];
+            int v = stock() ? d : wr_settings_get_int(key, d);
+            g_kbind[col][i] = v >= 0 && v < 256 && v != 0x01 ? (uint8_t)v : (uint8_t)d;   /* Esc: the pause */
+        }
+    /* before 2026-12-03 LEFT / RIGHT steered too: unset STEER keys take theirs */
+    if (!stock())
+        for (int k = 0; k < 2; k++) {
+            char key[24];
+            pkey(key, sizeof key, "kbind", kstore(MC_STEER_LEFT + k));
+            if (wr_settings_get_int(key, -999) == -999)
+                g_kbind[0][MC_STEER_LEFT + k] = g_kbind[0][KM_LEFT + k];
+        }
 }
 
 static int kdown(const uint8_t *kb, int slot)   /* a KEYBOARD MODERN slot's key held */
 {
     kbind_load();
-    return g_kbind[slot] && (kb[g_kbind[slot]] & 0x80);
+    if (slot < 0 || slot >= KS_N)
+        return 0;
+    return (g_kbind[0][slot] && (kb[g_kbind[0][slot]] & 0x80)) || (g_kbind[1][slot] && (kb[g_kbind[1][slot]] & 0x80));
 }
 
 /* the keyboard's lines: the 12 game actions, SPRINT, then CAMERA / ZOOM IN / ZOOM OUT */
@@ -447,7 +538,8 @@ const char *gta2_bind_label(int keyboard, int i)
     return i >= 0 && i < KB_N ? k_fn[kb_fn(i)].label : "";
 }
 
-static int is_cam_act(int a) { return a == ACT_CAMERA || a == ACT_ZOOM_IN || a == ACT_ZOOM_OUT; }
+/* the camera and OPEN MAP: read by the port, none by default (settings key_cam_<n>, n = act - ACT_CAMERA) */
+static int is_cam_act(int a) { return a == ACT_CAMERA || a == ACT_ZOOM_IN || a == ACT_ZOOM_OUT || a == ACT_MAP; }
 
 /* ---- CUSTOM MAPPING's lines in groups with a heading and an empty line between (maintainer 2026-11-27):
  * a row is a heading (head != NULL; "" = the empty line) or a binding index of gta2_bind_label / _value */
@@ -455,20 +547,22 @@ typedef struct { const char *head; int bind; } bind_row;
 #define H(t) { t, -1 }
 #define B(i) { NULL, i }
 static const bind_row k_rows_modern[] = {
-    H("ON FOOT"), B(MF_SPRINT), B(MF_ATTACK), B(MF_JUMP), B(MF_ENTER), B(MF_PREV), B(MF_NEXT),
+    H("ON FOOT"), B(MF_WALK_UP), B(MF_WALK_DOWN), B(MF_WALK_LEFT), B(MF_WALK_RIGHT),
+    B(MF_SPRINT), B(MF_ATTACK), B(MF_JUMP), B(MF_ENTER), B(MF_PREV), B(MF_NEXT),
     B(MF_SP1), B(MF_SP2), B(MF_SP3), B(MF_PUNCH), H(""),
-    H("IN A CAR"), B(MC_GAS), B(MC_BRAKE), B(MC_HB), B(MC_ATTACK), B(MC_EXIT), B(MC_PREV), B(MC_NEXT),
-    B(MC_SP1), B(MC_SP2), B(MC_SP3), B(MC_RADIO_NEXT), B(MC_RADIO_PREV), H(""),
-    H("CAMERA"), B(MK_CAMERA), B(MK_ZIN), B(MK_ZOUT),
+    H("IN A CAR"), B(MC_GAS), B(MC_BRAKE), B(MC_STEER_LEFT), B(MC_STEER_RIGHT), B(MC_HB), B(MC_ATTACK), B(MC_EXIT),
+    B(MC_PREV), B(MC_NEXT), B(MC_SP1), B(MC_SP2), B(MC_SP3), B(MC_RADIO_NEXT), B(MC_RADIO_PREV), H(""),
+    H("CAMERA"), B(MK_CAMERA), B(MC_CAMERA), B(MK_ZIN), B(MK_ZOUT), H(""),
+    H("GAME"), B(MK_MAP),
 };
-static const bind_row k_rows_kmodern[] = {   /* KEYBOARD MODERN (kslot) */
-    H("MOVE"), B(KM_UP), B(KM_DOWN), B(KM_LEFT), B(KM_RIGHT), H(""),
-    H("ON FOOT"), B(MF_SPRINT), B(MF_ATTACK), B(MF_JUMP), B(MF_ENTER), B(MF_PREV), B(MF_NEXT),
+static const bind_row k_rows_kmodern[] = {   /* KEYBOARD CUSTOM (kslot) */
+    H("ON FOOT"), B(KM_UP), B(KM_DOWN), B(KM_LEFT), B(KM_RIGHT),
+    B(MF_SPRINT), B(MF_ATTACK), B(MF_JUMP), B(MF_ENTER), B(MF_PREV), B(MF_NEXT),
     B(MF_SP1), B(MF_SP2), B(MF_SP3), B(MF_PUNCH), H(""),
-    H("IN A CAR"), B(MC_GAS), B(MC_BRAKE), B(MC_HB), B(MC_ATTACK), B(MC_EXIT), B(MC_PREV), B(MC_NEXT),
-    B(MC_SP1), B(MC_SP2), B(MC_SP3), B(KM_RADIO_NEXT), B(KM_RADIO_PREV), H(""),
-    H("CAMERA"), B(MK_CAMERA), B(MK_ZIN), B(MK_ZOUT), H(""),
-    H("GAME"), B(KM_MENU),
+    H("IN A CAR"), B(MC_GAS), B(MC_BRAKE), B(MC_STEER_LEFT), B(MC_STEER_RIGHT), B(MC_HB), B(MC_ATTACK), B(MC_EXIT),
+    B(MC_PREV), B(MC_NEXT), B(MC_SP1), B(MC_SP2), B(MC_SP3), B(KM_RADIO_NEXT), B(KM_RADIO_PREV), H(""),
+    H("CAMERA"), B(MK_CAMERA), B(MC_CAMERA), B(MK_ZIN), B(MK_ZOUT), H(""),
+    H("GAME"), B(KM_MENU), B(MK_MAP),
 };
 static const bind_row k_rows_keys[] = {     /* keyboard lines (kb_fn) */
     H("MOVE"), B(0), B(1), B(2), B(3), H(""),
@@ -534,12 +628,69 @@ static uint8_t key_of(int act)
                ? (uint8_t)v : k_default_dik[act];
 }
 
-void gta2_bind_value(int keyboard, int i, char *out, size_t cap)
+void gta2_bind_column(int col) { g_col = col ? 1 : 0; }   /* CUSTOM MAPPING: which binding a press sets */
+int gta2_bind_column_get(void) { return g_col; }
+
+/* CUSTOM MAPPING without a choice (maintainer 2026-12-03): a press on a function with one binding becomes its second, on one
+ * with two it replaces both. gta2_bind_begin picks the binding the press will set; gta2_bind_end afterwards clears the
+ * second (when replacing) and moves a lone second binding to the first place. */
+static int g_bind_replace;
+static void bind_put(int keyboard, int col, int i, int v)
 {
-    int c = -1;
+    char key[24];
+    if (kb_modern(keyboard)) {
+        g_kbind[col][i] = (uint8_t)(v < 0 ? 0 : v);
+        pkey(key, sizeof key, col ? "kbind2" : "kbind", kstore(i));
+        wr_settings_set_int(key, g_kbind[col][i]);
+    } else {
+        g_mbind[col][i] = v;
+        pkey(key, sizeof key, col ? "mbind2" : "mbind", i);
+        wr_settings_set_int(key, v);
+    }
+}
+static int bind_get(int keyboard, int col, int i)
+{
     if (kb_modern(keyboard)) {
         kbind_load();
-        uint8_t k = i >= 0 && i < KS_N ? g_kbind[i] : 0;
+        return g_kbind[col][i] ? g_kbind[col][i] : -1;
+    }
+    mbind_load();
+    return g_mbind[col][i];
+}
+void gta2_bind_begin(int keyboard, int i)
+{
+    g_col = 0;
+    g_bind_replace = 0;
+    if (stock() || i < 0 || i >= (kb_modern(keyboard) ? KS_N : keyboard ? 0 : MS_N))
+        return;
+    int a = bind_get(keyboard, 0, i), b = bind_get(keyboard, 1, i);
+    if (a >= 0 && b >= 0)
+        g_bind_replace = 1;   /* full: the press replaces both */
+    else if (a >= 0)
+        g_col = 1;            /* one: the press is the second */
+}
+void gta2_bind_end(int keyboard, int i)
+{
+    if (stock() || i < 0 || i >= (kb_modern(keyboard) ? KS_N : keyboard ? 0 : MS_N))
+        return;
+    if (g_bind_replace)
+        bind_put(keyboard, 1, i, -1);
+    int a = bind_get(keyboard, 0, i), b = bind_get(keyboard, 1, i);
+    if (a < 0 && b >= 0) {   /* the same button again, or the first one taken by another function */
+        bind_put(keyboard, 0, i, b);
+        bind_put(keyboard, 1, i, -1);
+    } else if (a >= 0 && a == b)
+        bind_put(keyboard, 1, i, -1);
+    g_bind_replace = 0;
+    g_col = 0;
+}
+
+void gta2_bind_value(int keyboard, int i, int col, char *out, size_t cap)
+{
+    col = col ? 1 : 0;
+    if (kb_modern(keyboard)) {
+        kbind_load();
+        uint8_t k = i >= 0 && i < KS_N ? g_kbind[col][i] : 0;
         if (k)
             wr_key_name(k, out, cap);
         else
@@ -547,7 +698,7 @@ void gta2_bind_value(int keyboard, int i, char *out, size_t cap)
         return;
     }
     if (keyboard) {
-        uint8_t k = i >= 0 && i < KB_N ? key_of(kb_act(i)) : 0;
+        uint8_t k = !col && i >= 0 && i < KB_N ? key_of(kb_act(i)) : 0;
         if (k)
             wr_key_name(k, out, cap);
         else
@@ -555,8 +706,7 @@ void gta2_bind_value(int keyboard, int i, char *out, size_t cap)
         return;
     }
     mbind_load();   /* CUSTOM's own, whatever CONTROLLER is now */
-    c = i >= 0 && i < MS_N ? g_mbind[i] : -1;
-    bind_name(c, out, cap);
+    bind_name(i >= 0 && i < MS_N ? g_mbind[col][i] : -1, out, cap);
 }
 
 /* a pad control for CUSTOM's function i (the functions by situation; a stick, the d-pad or START is refused); the
@@ -567,30 +717,34 @@ int gta2_bind_set_pad(int i, int control)
     char key[24];
     if (stock())
         return 0;   /* STOCK stays as it is */
-    {
-        if (i < 0 || i >= MS_N || control < 0 || !mslot_takes(control))
-            return 0;
-        int base = combo_btn(control);
-        if ((is_rstick(base) || is_lstick_ud(base)) && k_mslot[i].ctx != CTX_CAR)
-            return 0;   /* the sticks only for IN A CAR functions (on foot they walk / aim) */
-        if (!SCHEME_IS(SCHEME_CUSTOM)) {
-            opt_set(OPT_MOVEMENT, SCHEME_IS(SCHEME_MODERN) ? 1 : 0);
-            opt_set(OPT_CONTROL_SCHEME, SCHEME_CUSTOM);
-        }
-        mbind_load();
-        /* the function that had this button in the same situation gets i's old one (on foot and in a
-         * car are apart; the camera counts for both) */
-        for (int j = 0; j < MS_N; j++)
-            if (j != i && g_mbind[j] == control && (k_mslot[j].ctx & k_mslot[i].ctx)) {
-                g_mbind[j] = g_mbind[i];
-                pkey(key, sizeof key, "mbind", j);
-                wr_settings_set_int(key, g_mbind[j]);
-            }
-        g_mbind[i] = control;
-        pkey(key, sizeof key, "mbind", i);
-        wr_settings_set_int(key, control);
-        return 1;
+    if (i < 0 || i >= MS_N || control < 0 || !mslot_takes(control))
+        return 0;
+    int base = combo_btn(control);
+    /* the sticks: IN A CAR functions and WALK (on foot the free stick aims); R-STICK (any direction) in a car only */
+    if ((is_rstick(base) || is_lstick(base)) && k_mslot[i].ctx != CTX_CAR && !is_walk_slot(i))
+        return 0;
+    if (control == CTL_RS_ANY && k_mslot[i].ctx != CTX_CAR)
+        return 0;
+    if (!SCHEME_IS(SCHEME_CUSTOM)) {
+        /* MODERN -> CUSTOM: start from MODERN's layout (CUSTOM's own bindings are MODERN's until changed) */
+        opt_set(OPT_MOVEMENT, SCHEME_IS(SCHEME_MODERN) ? 1 : 0);
+        opt_set(OPT_CONTROL_SCHEME, SCHEME_CUSTOM);
     }
+    mbind_load();
+    int col = g_col, old = g_mbind[col][i];
+    /* the function that had this button in the same situation (either binding) gets i's old one (on foot and in a
+     * car are apart; a function on both counts for both) */
+    for (int c2 = 0; c2 < 2; c2++)
+        for (int j = 0; j < MS_N; j++)
+            if (!(j == i && c2 == col) && g_mbind[c2][j] == control && (k_mslot[j].ctx & k_mslot[i].ctx)) {
+                g_mbind[c2][j] = j == i ? -1 : old;   /* the same function's other binding: just cleared */
+                pkey(key, sizeof key, c2 ? "mbind2" : "mbind", j);
+                wr_settings_set_int(key, g_mbind[c2][j]);
+            }
+    g_mbind[col][i] = control;
+    pkey(key, sizeof key, col ? "mbind2" : "mbind", i);
+    wr_settings_set_int(key, control);
+    return 1;
 }
 
 /* store a key for act (a game action: registry Control\<act>; SPRINT / camera: settings.ini) */
@@ -614,25 +768,28 @@ void gta2_bind_set_key(int i, uint8_t dik)
 {
     if (stock())
         return;   /* STOCK stays as it is */
-    if (kb_modern(1)) {   /* KEYBOARD MODERN: the slot that had this key in the same situation gets i's old one */
+    if (kb_modern(1)) {   /* KEYBOARD CUSTOM: the slot that had this key in the same situation gets i's old one */
         if (i < 0 || i >= KS_N || !dik || dik == 0x01)
             return;
         kbind_load();
         char key[24];
-        for (int j = 0; j < KS_N; j++)
-            if (j != i && g_kbind[j] == dik && (kslot_ctx(j) & kslot_ctx(i))) {
-                g_kbind[j] = g_kbind[i];
-                pkey(key, sizeof key, "kbind", j);
-                wr_settings_set_int(key, g_kbind[j]);
-            }
-        g_kbind[i] = dik;
-        pkey(key, sizeof key, "kbind", i);
+        int col = g_col;
+        uint8_t old = g_kbind[col][i];
+        for (int c2 = 0; c2 < 2; c2++)
+            for (int j = 0; j < KS_N; j++)
+                if (!(j == i && c2 == col) && g_kbind[c2][j] == dik && (kslot_ctx(j) & kslot_ctx(i))) {
+                    g_kbind[c2][j] = j == i ? 0 : old;
+                    pkey(key, sizeof key, c2 ? "kbind2" : "kbind", kstore(j));
+                    wr_settings_set_int(key, g_kbind[c2][j]);
+                }
+        g_kbind[col][i] = dik;
+        pkey(key, sizeof key, col ? "kbind2" : "kbind", kstore(i));
         wr_settings_set_int(key, dik);
         if (!kb_custom())
             opt_set(OPT_KEY_SCHEME, KEY_SCHEME_CUSTOM);   /* the change takes effect at once */
         return;
     }
-    if (i < 0 || i >= KB_N)
+    if (i < 0 || i >= KB_N || g_col)
         return;
     int act = kb_act(i);
     uint8_t old = key_of(act);
@@ -648,12 +805,13 @@ void gta2_bind_defaults(int keyboard)
     if (stock())
         return;   /* STOCK is the defaults already */
     if (kb_modern(keyboard)) {
-        for (int i = 0; i < KS_N; i++) {
-            char key[24];
-            pkey(key, sizeof key, "kbind", i);
-            g_kbind[i] = k_kslot_default[i];
-            wr_settings_set_int(key, g_kbind[i]);
-        }
+        for (int col = 0; col < 2; col++)
+            for (int i = 0; i < KS_N; i++) {
+                char key[24];
+                pkey(key, sizeof key, col ? "kbind2" : "kbind", kstore(i));
+                g_kbind[col][i] = col ? kslot2_default(i) : k_kslot_default[i];
+                wr_settings_set_int(key, g_kbind[col][i]);
+            }
         g_kbind_loaded = 1;
         return;
     }
@@ -671,12 +829,13 @@ void gta2_bind_defaults(int keyboard)
         return;
     }
     mbind_load();   /* CUSTOM's own: back to MODERN's layout */
-    for (int i = 0; i < MS_N; i++) {
-        char key[24];
-        pkey(key, sizeof key, "mbind", i);
-        g_mbind[i] = k_mslot[i].ctl;
-        wr_settings_set_int(key, g_mbind[i]);
-    }
+    for (int col = 0; col < 2; col++)
+        for (int i = 0; i < MS_N; i++) {
+            char key[24];
+            pkey(key, sizeof key, col ? "mbind2" : "mbind", i);
+            g_mbind[col][i] = col ? ctl2_default(i) : k_mslot[i].ctl;
+            wr_settings_set_int(key, g_mbind[col][i]);
+        }
 }
 
 /* Y on one CUSTOM MAPPING line (v0.9.1): that function back to its default; a default of "none" just clears it,
@@ -686,21 +845,23 @@ void gta2_bind_default_one(int keyboard, int i)
     char key[24];
     if (stock())
         return;
+    int col = g_col;
     if (kb_modern(keyboard)) {
         if (i < 0 || i >= KS_N)
             return;
-        if (k_kslot_default[i])
-            gta2_bind_set_key(i, k_kslot_default[i]);
+        uint8_t d = col ? kslot2_default(i) : k_kslot_default[i];
+        if (d)
+            gta2_bind_set_key(i, d);
         else {
             kbind_load();
-            g_kbind[i] = 0;
-            pkey(key, sizeof key, "kbind", i);
+            g_kbind[col][i] = 0;
+            pkey(key, sizeof key, col ? "kbind2" : "kbind", kstore(i));
             wr_settings_set_int(key, 0);
         }
         return;
     }
     if (keyboard) {
-        if (i < 0 || i >= KB_N)
+        if (i < 0 || i >= KB_N || col)
             return;
         int act = kb_act(i);
         uint8_t d = act == BIND_SPRINT ? KEY_SPRINT_DEFAULT : is_cam_act(act) ? 0 : k_default_dik[act];
@@ -713,12 +874,13 @@ void gta2_bind_default_one(int keyboard, int i)
     }
     if (i < 0 || i >= MS_N)
         return;
-    if (k_mslot[i].ctl >= 0)
-        gta2_bind_set_pad(i, k_mslot[i].ctl);
+    int d = col ? ctl2_default(i) : k_mslot[i].ctl;
+    if (d >= 0)
+        gta2_bind_set_pad(i, d);
     else {
         mbind_load();
-        g_mbind[i] = -1;
-        pkey(key, sizeof key, "mbind", i);
+        g_mbind[col][i] = -1;
+        pkey(key, sizeof key, col ? "mbind2" : "mbind", i);
         wr_settings_set_int(key, -1);
     }
 }
@@ -773,10 +935,11 @@ static int in_play(void)
 static int scheme_bind(int k, int driving, int *v, int *act)
 {
     if (SCHEME_SLOTS()) {
-        if (k >= MS_N)
+        if (k >= 2 * MS_N)
             return 0;
-        *v = (k_mslot[k].ctx & (driving ? CTX_CAR : CTX_FOOT)) ? mb(k) : -1;
-        *act = mslot_act(k);
+        int i = k % MS_N;
+        *v = (k_mslot[i].ctx & (driving ? CTX_CAR : CTX_FOOT)) ? mbc(k / MS_N, i) : -1;
+        *act = mslot_act(i);
         return 1;
     }
     return 0;   /* CLASSIC: fixed, no combinations */
@@ -849,6 +1012,9 @@ static int bind_down(int v)
 {
     if (v < 0)
         return 0;
+    if (v == CTL_RS_ANY)
+        return bind_down(WR_PAD_RIGHT_STICK_UP) || bind_down(WR_PAD_RIGHT_STICK_DOWN) ||
+               bind_down(WR_PAD_RIGHT_STICK_LEFT) || bind_down(WR_PAD_RIGHT_STICK_RIGHT);
     combo_tick();
     if (v >= COMBO_BASE)
         return (g_cb_held >> combo_mod(v) & 1) && (g_cb_held >> combo_btn(v) & 1);
@@ -919,12 +1085,18 @@ static uint8_t act_dik(int a)
 void gta2_input_register(void) { wr_pad_set_map(map); }
 
 /* the pad button of a camera function under the current CONTROLLER scheme, -1 none */
+static int cam_slot(int act, int driving)   /* the camera function of this situation (CAMERA: on foot / in a car) */
+{
+    int ctx = driving ? CTX_CAR : CTX_FOOT;
+    for (int i = 0; i < MS_N; i++)
+        if (k_mslot[i].act == act && (k_mslot[i].ctx & ctx))
+            return i;
+    return -1;
+}
 static int cam_pad_button(int act)
 {
-    if (SCHEME_SLOTS())   /* (a brake on L2 moves CAMERA to the brake's old button: one function per button) */
-        for (int i = 0; i < MS_N; i++)
-            if (k_mslot[i].act == act)
-                return mb(i);
+    if (SCHEME_SLOTS())
+        return mb(cam_slot(act, gta2_player_driving()));
     return -1;
 }
 
@@ -940,18 +1112,33 @@ void gta2_camera_keys(void)
     }
     uint8_t kb[256];
     wr_keys_keyboard_dik(kb);
-    int c = opt_get(OPT_CAMERA_DISTANCE), n = opt_count(OPT_CAMERA_DISTANCE);
+    int id = gta2_player_driving() ? OPT_CAMERA_DISTANCE_CAR : OPT_CAMERA_DISTANCE;   /* issues #17, #18: apart */
+    int c = opt_get(id), n = opt_count(id);
     for (int k = 0; k < 3; k++) {
-        int act = ACT_CAMERA + k, b = cam_pad_button(act);
+        int act = ACT_CAMERA + k, cs = cam_slot(act, gta2_player_driving());
         uint8_t key = key_of(act);
-        int down = (key && (kb[key] & 0x80)) || bind_down(b) ||
-                   (kb_custom() && kdown(kb, MK_CAMERA + k));   /* KEYBOARD CUSTOM */
+        int down = (key && (kb[key] & 0x80)) || (SCHEME_SLOTS() && slot_down(cs)) ||
+                   (kb_custom() && kdown(kb, cs));   /* KEYBOARD CUSTOM */
         if (down && !was[k])
             c = act == ACT_ZOOM_IN ? (c + n - 1) % n : (c + 1) % n;
         was[k] = down;
     }
-    if (c != opt_get(OPT_CAMERA_DISTANCE))
-        opt_set(OPT_CAMERA_DISTANCE, c);
+    if (c != opt_get(id))
+        opt_set(id, c);
+}
+
+/* OPEN MAP pressed (once per press; maintainer 2026-12-03): its button under CUSTOM, its key under KEYBOARD CUSTOM.
+ * Called every tick of the pause menu's step, open or not, so a press held over the menu is not counted twice. */
+int gta2_map_key_pressed(void)
+{
+    static int was = 1;
+    uint8_t kb[256];
+    wr_keys_keyboard_dik(kb);
+    uint8_t key = key_of(ACT_MAP);
+    int down = (key && (kb[key] & 0x80)) || (SCHEME_SLOTS() && slot_down(MK_MAP)) || (kb_custom() && kdown(kb, MK_MAP));
+    int edge = down && !was;
+    was = down;
+    return edge;
 }
 
 /* SPRINT held (GAMEPLAY SPRINT on): MODERN A, CLASSIC L3, CUSTOM its binding;
@@ -964,8 +1151,7 @@ int gta2_sprint_pressed(void)
     wr_keys_keyboard_dik(kb);
     if (kb_custom() ? kdown(kb, MF_SPRINT) : (kb[key_of(BIND_SPRINT)] & 0x80) != 0)
         return 1;   /* KEYBOARD CUSTOM: its SPRINT key; else the keyboard's sprint key (Left Shift) */
-    int ctl = SCHEME_SLOTS() ? modern_fn_button(MF_SPRINT) : WR_PAD_LSTICK;
-    return bind_down(ctl);
+    return SCHEME_SLOTS() ? slot_down(MF_SPRINT) : bind_down(WR_PAD_LSTICK);
 }
 
 /* CAMERA PAN (ENHANCEMENTS; PR #7, its own switch since 2026-11-28): while the SPECIAL 2 button of this situation is held
@@ -975,12 +1161,9 @@ int gta2_pan_held(void)
 {
     if (!opt_get(OPT_CAMERA_PAN) || wr_rd32(0x00673E2Cu) || gta2_pause_open())
         return 0;
-    int c;
     if (SCHEME_SLOTS())
-        c = modern_fn_button(gta2_player_driving() ? MC_SP2 : MF_SP2);
-    else
-        c = WR_PAD_LT;    /* CLASSIC: special 2 on L2 */
-    return bind_down(c);
+        return slot_down(gta2_player_driving() ? MC_SP2 : MF_SP2);
+    return bind_down(WR_PAD_LT);    /* CLASSIC: special 2 on L2 */
 }
 
 /* PUNCH held (ENHANCEMENTS > PUNCH, on foot, single player): MODERN's PUNCH button (X by default, CUSTOM MAPPING moves
@@ -991,7 +1174,7 @@ int gta2_punch_pressed(void)
     if (!opt_get(OPT_PUNCH) || wr_rd32(0x00673E2Cu) || gta2_pause_open() || gta2_player_driving())
         return 0;
     if (SCHEME_SLOTS()) {
-        if (bind_down(modern_fn_button(MF_PUNCH)))
+        if (slot_down(MF_PUNCH))
             return 1;
     }
     if (kb_custom()) {
@@ -1012,7 +1195,69 @@ static int stick_of(int v, int dpad, int lstick, int rstick)
 {
     return v == dpad || v == lstick ? 1 : v == rstick ? 2 : 0;
 }
-int gta2_steer_stick(void) { return 1; }   /* every scheme steers on the left stick (CUSTOM's own list: issue #12) */
+int gta2_steer_stick(void) { return 1; }
+
+/* ---- WALK / STEER by direction (CUSTOM, 2026-12-03) -------------------------------------------------------------
+ * How far binding v is pushed, 0..1: a stick direction by its axis, R-STICK by the stick's push, else held = 1. */
+static float ctl_amount(int v)
+{
+    if (v < 0)
+        return 0;
+    float x, y;
+    if (v < COMBO_BASE && (is_lstick(v) || is_rstick(v) || v == CTL_RS_ANY)) {
+        if (is_lstick(v))
+            wr_pad_stick(&x, &y);
+        else
+            wr_pad_stick_right(&x, &y);
+        if (v == CTL_RS_ANY)
+            return sqrtf(x * x + y * y) > 1 ? 1 : sqrtf(x * x + y * y);
+        float a = v == WR_PAD_LEFT_STICK_LEFT || v == WR_PAD_RIGHT_STICK_LEFT ? -x
+                : v == WR_PAD_LEFT_STICK_RIGHT || v == WR_PAD_RIGHT_STICK_RIGHT ? x
+                : v == WR_PAD_LEFT_STICK_UP || v == WR_PAD_RIGHT_STICK_UP ? -y : y;
+        return a > 0 ? (a > 1 ? 1 : a) : 0;
+    }
+    return bind_down(v) ? 1.0f : 0.0f;
+}
+static float slot_amount(int i)
+{
+    float a = ctl_amount(mb(i)), b = ctl_amount(mb2(i));
+    return a > b ? a : b;
+}
+
+/* CUSTOM's walking direction (-1..1 each, y down) from WALK UP / DOWN / LEFT / RIGHT; 0 = not CUSTOM (the scheme's
+ * own: the left stick, the d-pad) */
+int gta2_walk_vector(float *x, float *y)
+{
+    if (!SCHEME_IS(SCHEME_CUSTOM))
+        return 0;
+    *x = slot_amount(MF_WALK_RIGHT) - slot_amount(MF_WALK_LEFT);
+    *y = slot_amount(MF_WALK_DOWN) - slot_amount(MF_WALK_UP);
+    return 1;
+}
+
+/* the stick that aims on foot: the right one, or the left one when CUSTOM walks with the right stick */
+void gta2_aim_stick(float *x, float *y)
+{
+    int right_walks = 0;
+    if (SCHEME_IS(SCHEME_CUSTOM))
+        for (int i = MF_WALK_UP; i <= MF_WALK_RIGHT; i++)
+            if (is_rstick(combo_btn(mb(i))) || is_rstick(combo_btn(mb2(i))))
+                right_walks = 1;
+    if (right_walks)
+        wr_pad_stick(x, y);
+    else
+        wr_pad_stick_right(x, y);
+}
+
+/* the analogue steering, -1 (left) .. 1: CUSTOM from STEER LEFT / RIGHT, else the left stick */
+float gta2_steer_axis(void)
+{
+    if (SCHEME_IS(SCHEME_CUSTOM))
+        return slot_amount(MC_STEER_RIGHT) - slot_amount(MC_STEER_LEFT);
+    float x, y;
+    wr_pad_stick(&x, &y);
+    return x;
+}   /* every scheme steers on the left stick (CUSTOM's own list: issue #12) */
 static int pedal_stick(int up)
 {
     if (SCHEME_SLOTS()) {
@@ -1081,8 +1326,11 @@ static void kbm_hook(uint8_t st[256])
     int driving = gta2_player_driving();
     /* the raw letters of this layout are not the game's keys */
     static const uint8_t taken[] = { 0x11, 0x1E, 0x1F, 0x20, 0x12, 0x10, 0x13, 0x21, 0x22, 0x2E, 0x39 };
+    uint8_t kb[256];
+    wr_keys_keyboard_dik(kb);   /* issue #17: only what the keyboard holds is taken out - the controller's keys stay */
     for (size_t i = 0; i < sizeof taken; i++)
-        st[taken[i]] = 0;
+        if (kb[taken[i]] & 0x80)
+            st[taken[i]] = 0;
     if (driving) {
         st[0xCB] = st[0xCD] = 0;   /* arrows left / right: the radio */
         if (key_down(k, n, SDL_SCANCODE_W)) st[key_of(ACT_UP)] = 0x80;
@@ -1123,27 +1371,34 @@ static void kmod_hook(uint8_t st[256])
 {
     if (!kmod_active())
         return;
+    /* issue #17: the state holds the controller's keys too (wr_pad_dik, before this hook): only the keys the keyboard
+     * itself holds are taken out and read as KEYBOARD CUSTOM's - before, every game key was cleared, so the
+     * controller lost its buttons as soon as a key had been mapped (which switches to KEYBOARD CUSTOM) */
     uint8_t raw[256];
-    memcpy(raw, st, sizeof raw);
+    wr_keys_keyboard_dik(raw);
     kbind_load();
     for (int a = 0; a < ACT_N; a++)
-        st[key_of(a)] = 0;
-    for (int i = 0; i < KS_N; i++)
-        if (g_kbind[i])
-            st[g_kbind[i]] = 0;
+        if (raw[key_of(a)] & 0x80)
+            st[key_of(a)] = 0;
+    for (int col = 0; col < 2; col++)
+        for (int i = 0; i < KS_N; i++)
+            if (g_kbind[col][i] && (raw[g_kbind[col][i]] & 0x80))
+                st[g_kbind[col][i]] = 0;
     int driving = gta2_player_driving(), ctx = driving ? CTX_CAR : CTX_FOOT;
     for (int i = 0; i < KS_N; i++) {
         if (!(kslot_ctx(i) & ctx) || !kdown(raw, i))
             continue;
         int a;
         switch (i) {
-        case KM_UP: case KM_DOWN: a = -1; break;   /* on foot: the walking direction; in a car: nothing (as the pad) */
-        case KM_LEFT: a = driving ? ACT_LEFT : -1; break;
-        case KM_RIGHT: a = driving ? ACT_RIGHT : -1; break;
+        case KM_UP: case KM_DOWN: case KM_LEFT: case KM_RIGHT:
+            a = -1;   /* on foot: the walking direction (gta2_kbm_sticks); a car steers with STEER LEFT / RIGHT */
+            break;
         case KM_RADIO_NEXT: a = ACT_RADIO_NEXT; break;
         case KM_RADIO_PREV: a = ACT_RADIO_PREV; break;
         case KM_MENU: a = ACT_ESCAPE; break;
         default:
+            if (is_walk_slot(i))
+                continue;   /* the keyboard walks with KM_UP .. KM_RIGHT */
             a = k_mslot[i].act;
             if (a == ACT_SPRINT)
                 a = opt_get(OPT_SPRINT) ? -1 : ACT_JUMP;   /* SPRINT off: a jump (as the pad) */
@@ -1239,7 +1494,7 @@ static const ov_row k_ov[] = {
     { "IN A CAR", NULL, NULL, -1, NULL },
     { "GAS", "STICK / D-PAD UP", "A", ACT_UP, "W", MC_GAS + 1 },
     { "BRAKE / REVERSE", "STICK / D-PAD DOWN", "X", ACT_DOWN, "S", MC_BRAKE + 1 },
-    { "STEER", "STICK / D-PAD L R", "STICK / D-PAD L R", -5, "A / D" },
+    { "STEER", "STICK / D-PAD L R", "STICK L R", -5, "A / D" },
     { "HANDBRAKE", "B", "B", ACT_JUMP, "R MOUSE / SPACE", MC_HB + 1 },
     { "ATTACK", "X / RT", "RT", ACT_ATTACK, "L MOUSE", MC_ATTACK + 1 },
     { "EXIT VEHICLE", "A", "Y", ACT_ENTER, "E", MC_EXIT + 1 },
@@ -1248,12 +1503,14 @@ static const ov_row k_ov[] = {
     { "SPECIAL 1", "Y", "R3", ACT_SPECIAL, "F", MC_SP1 + 1 },
     { "SPECIAL 2", "LT", "SELECT", ACT_SPECIAL2, "G", MC_SP2 + 1 },
     { "SPECIAL 3", "R3", "L3", ACT_STATUS, "C", MC_SP3 + 1 },
-    { "RADIO", "R-STICK L R", "R-STICK L R", -6, "ARROWS L R" },
+    { "RADIO", "R-STICK L R", "D-PAD L R", -6, "ARROWS L R" },
     /* the camera buttons; their values come from the bindings (gta2_overview_value) */
     { "CAMERA", NULL, NULL, -1, NULL },
-    { "CAMERA", "-", "LT", ACT_CAMERA, "-", MK_CAMERA + 1 },
+    { "CAMERA ON FOOT", "-", "LT", ACT_CAMERA, "-", MK_CAMERA + 1 },
+    { "CAMERA IN A CAR", "-", "X", ACT_CAMERA, "-", MC_CAMERA + 1 },
     { "ZOOM IN", "-", "-", ACT_ZOOM_IN, "-", MK_ZIN + 1 },
     { "ZOOM OUT", "-", "-", ACT_ZOOM_OUT, "-", MK_ZOUT + 1 },
+    { "OPEN MAP", "-", "-", ACT_MAP, "-", MK_MAP + 1 },
 };
 
 /* a camera row's controller button and key under the schemes in use ("-" for none) */
@@ -1343,8 +1600,8 @@ void gta2_overview_value(int i, char *out, size_t cap)
         snprintf(key, sizeof key, "%s", r->kbm);
     else if (ks == KEY_SCHEME_CUSTOM && r->ms) {   /* KEYBOARD CUSTOM: the key its function is on */
         kbind_load();
-        if (g_kbind[r->ms - 1])
-            wr_key_name(g_kbind[r->ms - 1], key, sizeof key);
+        if (g_kbind[0][r->ms - 1])
+            wr_key_name(g_kbind[0][r->ms - 1], key, sizeof key);
         else
             snprintf(key, sizeof key, "-");
     } else if (ks == 1)
@@ -1412,7 +1669,11 @@ void gta2_pad_function(int id, int driving, char *out, size_t cap)
     }
     int c = k[id].ctl;
     const char *f = NULL;
-    if (c == -1 || c == -2) {   /* the left stick, the d-pad */
+    if (c == -2 && driving && SCHEME_SLOTS() && mb(MC_RADIO_NEXT) == WR_PAD_DPAD_RIGHT)
+        f = "RADIO";   /* MODERN since 2026-12-03: the d-pad's left / right */
+    else if (c == -3 && driving && SCHEME_SLOTS() && mb(MC_ATTACK) == CTL_RS_ANY)
+        f = "ATTACK";  /* the right stick fires */
+    else if (c == -1 || c == -2) {   /* the left stick, the d-pad */
         if (SCHEME_MODERNISH())
             f = driving ? "STEER" : "WALK";
         else

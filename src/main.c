@@ -16,6 +16,7 @@
 #include "shaderpack/shader_pack.h"
 #include "platform/wr_platform.h"
 #include "render/gta2_render.h"
+#include "mods/gta2_mods.h"
 
 #include <SDL3/SDL.h>
 #if defined(__ANDROID__)
@@ -122,6 +123,7 @@ int main(int argc, char **argv)
     wr_set_thread_hook(gta2_thread_hook);
     gta2_registry_defaults();
     opt_load_all();   /* RECOMP OPTIONS from settings.ini (sets the gameplay width) */
+    gta2_mods_init();   /* MODS: mods/<folder>/mod.ini, the code of the mods switched ON (guest memory exists) */
     {   /* the player's shader packs: <root>/shader -> data/shaders (a thread of its own); <root>/shader was
          * media/shaders up to 0.7.0 - an old one is moved over once (maintainer 2026-11-26) */
         char ms[1100], ds[1100], old[1100];

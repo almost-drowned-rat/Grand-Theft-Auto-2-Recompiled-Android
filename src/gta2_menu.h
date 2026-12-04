@@ -18,4 +18,7 @@ int  gta2_pause_hide_panel(void);       /* skip sub_004C9FA0 (the game's PAUSED 
 int  gta2_pause_open(void);
 
 void gta2_radio_label_draw(X86Ctx *ctx);   /* after the HUD: the MIXTAPE label */
+
+/* a sprite of the game's (type 4 objects, 6 the HUD's own) centred at (x, y) pixels of the game screen, Q14 scale */
+void gta2_hud_sprite(X86Ctx *ctx, uint32_t type, uint32_t frame, float x, float y, uint32_t scale);
 #endif

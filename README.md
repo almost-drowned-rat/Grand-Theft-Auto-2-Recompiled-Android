@@ -35,6 +35,79 @@ To get updates automatically, add this repository to [Obtainium](https://github.
 |---|---|---|---|
 | AYN Odin 2 Portal (Android 13) | Snapdragon 8 Gen 2 / Adreno 740 | system driver | runs; first start about 4 minutes |
 
+## Features
+
+- **RECOMP OPTIONS** in the game's own options menu (no separate settings program):
+  - **Rendering:** display mode (borderless / fullscreen / windowed), render resolution, texture filtering, frame
+    rate, aspect ratio 4:3 / 16:9 / 16:10 / 21:9 (real widescreen: you see more of the city, nothing is stretched;
+    menus stay 4:3)
+  - **Frame rate:** 30 (original), 60 or 120 interpolated - the game logic keeps its original 30 ticks per second,
+    the frames in between are drawn from it, so the game never runs faster
+  - **Performance:** V-Sync, FPS counter, frame time, game speed
+  - **Shaders:** RetroArch slang shader presets (librashader). Each sub-folder or `.zip` in `shader/` is one pack,
+    with its presets (`.slangp`) inside it - loose presets in `shader/` itself are not read. The easiest pack is the
+    whole libretro collection: on https://github.com/libretro/slang-shaders choose Code -> Download ZIP and put
+    `slang-shaders-master.zip` into `shader/` as it is (it is unpacked once to `data/shaders/`). Then pick a preset
+    in RECOMP OPTIONS -> SHADERS -> SHADER SELECTION.
+  - **Enhancements:** language, the minimap, a day / night cycle, a manual camera, and the settings of the old
+    GTA 2 Manager (pedestrians, traffic, sprint), and GORE
+  - **Cheats:** the game's own cheats as switches
+- **Minimap and map:** a radar drawn from the game's own map files - size, zoom and position of your choice, round
+  (default) or square. Gang phones, tokens, weapons, power-ups and kill frenzies show the game's own pictures of
+  them, police cars the HUD's wanted head; missions, churches, garages and police each on their own switch (all on
+  by default). The pause menu's MAP page shows the whole district with a legend and the game's own progress list
+  (score, each gang's jobs, missions, kill frenzies, tokens collected) - also straight from play with the OPEN MAP
+  button of your choice (CUSTOM MAPPING > GAME). The pause menu carries the game's red PAUSED badge; its background
+  is clear (default) or dark. The game's own navigation arrows
+  sit on the minimap's rim (default), at the player as in the original, near the target only, both, or off; the
+  first district's arrows to the gang phones can be switched off on their own (TUTORIAL ARROWS)
+- **Manual camera** (ENHANCEMENTS > CAMERA, off by default): a steady camera - one fixed height on foot and in a car
+  (the far view of a fast car), no automatic zoom, the car kept in the middle of the screen - zoomed step by step
+  with a button of your choice, from 0.6X (close, about the game's own view on foot) through 0.8X and 1.0X out to
+  2.0X. The distance on foot and the distance in a car are kept apart and saved: getting in or out, the camera
+  glides to the other one
+- **Day / night cycle** (off by default): day, sunset, night and sunrise over the game's own lighting - the street
+  lamps light the city at night, the cars' headlights come on at dusk and go off in the day (sirens and brake lights
+  stay), a lamp broken in a crash stays dark; a full day takes 24, 48 or 96 minutes, or set each phase's length
+  to the second yourself (a phase at 0:00 is skipped - e.g. only daylight). A new game starts at 18:00, a loaded
+  save at a random hour; the pause menu shows the time
+- **Save anywhere** (off by default): SAVE GAME in the pause menu (free; not on a job, while wanted, in a car, in
+  water or off the street) and LOAD GAME in the main menu bring you back exactly where you saved; the church saves
+  work as before
+- **Controls:** any SDL3 gamepad with hot-plug and rumble (explosions), a classic and a modern pad layout plus your
+  own mapping. MODERN: gas and brake on the triggers, aiming with the right stick. CUSTOM: every function on foot and
+  in a car mapped apart, walking and steering too, and each function on up to two buttons (press a second button
+  and it is added; press again on a function with two and it is replaced) - e.g. walk with the d-pad and the stick;
+  three mapping profiles beside the stock one. Keyboard only or keyboard + mouse, and a keyboard mapping of your own
+  in the same way; an illustrated controller layout and a control overview
+- **Analogue controls** (by maverick-hunter), ENHANCEMENTS > ANALOGUE: steering with the stick (presets, dead zone,
+  curve, smoothing), gas and brake on a stick or the triggers - the press sets the speed the car drives at (from each
+  model's own top speed), the brake brakes as hard as you press - with their dead zone and full point, and walking
+  with the stick (three presets, dead zone); all on by default. Turret aim with the right stick (fire truck, tank, ...)
+  always; in ENHANCEMENTS, off by default, PUNCH (with the weapon put away) and CAMERA PAN (Select + right stick)
+- **Button combinations** in CUSTOM MAPPING: hold one button and press another (e.g. LB + A), so every function fits
+  on the controller; a button used first in a combination still does its own function - on a short tap, or held
+  alone for a moment
+- **Sprint** (ENHANCEMENTS > SPRINT): a short sprint with a stamina bar, two presets, the bar's place of your choice
+- **Enhanced lighting** (ENHANCEMENTS > LIGHTING, on by default): the game's lights per pixel, headlight pools, brake
+  lights, sirens, glowing neon signs, bloom, fire and muzzle flash light, burning cars with smoke and embers, heat haze,
+  shadows of pedestrians; ORIGINAL keeps the game's own look. **Gore** (ENHANCEMENTS > GORE, each on its own):
+  blood on / off, bodies stay, bigger pools, longer-lasting blood, bloody tyre tracks from every car that runs
+  someone over (fresh from the first car, less from each one after) and bloody drift marks out of the pool - NPC
+  cars and your own car each with their own chance in 5 % steps, track length. Details:
+  [docs/re/lighting.md](docs/re/lighting.md)
+- **Mods:** every folder in `mods/` is one mod whose files stand in for the game's (graphics, maps, scripts,
+  texts, sounds) - nothing in the game's own folder is changed; a folder name starting with `_` switches it off.
+  RECOMP OPTIONS > MODS lists them, switches each on or off and shows each mod's own options. A mod can bring its own
+  code (a `.dll` on Windows, a `.so` on Linux) through the mod API, so new features no longer need a pull request:
+  [docs/mods.md](docs/mods.md)
+- **MIXTAPE**, a radio station of your own: put your music (MP3, FLAC, Ogg Vorbis, WAV) into album folders under
+  `media/`; it plays on like a radio station after the game's stations. All albums or one, in order or shuffled.
+- **Languages:** English and Spanish come with the game. The translations pack adds **German, French, Italian, Polish,
+  Russian, Japanese and Chinese** (all game texts; the port's own menus stay English, radio station names stay as
+  they are). Pick the language in the game's options.
+- Crash-safe saves, a detailed log in `data/gta2.log` (the previous run in `gta2.previous.log`)
+
 ## Known issues
 
 - **Falling under the street:** loading a SAVE ANYWHERE save could put you under the street - fixed since v0.6.3. A drop

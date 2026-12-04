@@ -19,6 +19,8 @@
 
 #include <stdlib.h>
 
+void gta2_bloodtracks_splat(float vol);   /* gta2_bloodtracks.c */
+
 static void on_start(uint32_t addr, uint32_t len, float vol, uint32_t rate)
 {
     static int log = -1;
@@ -31,6 +33,7 @@ static void on_start(uint32_t addr, uint32_t len, float vol, uint32_t rate)
      * most the bang too. Known by their length: the same in every district's sound bank. */
     static uint64_t blast_until_ns;   /* an explosion's rumble still runs: a splat does not cut it */
     if (len == 12156) {   /* the splat: a pedestrian run over */
+        gta2_bloodtracks_splat(vol);   /* MORE BLOOD: now and then bloody tyres */
         if (!opt_get(OPT_RUMBLE) || vol < 0.3f || !gta2_player_driving() || wr_time_ns() < blast_until_ns)
             return;   /* far away (someone else's car) or not the player at the wheel */
         wr_pad_rumble(0.22f, 0.35f, 70);   /* minimal: a short soft bump */

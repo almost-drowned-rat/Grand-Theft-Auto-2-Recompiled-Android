@@ -27,17 +27,21 @@ enum {
     OPT_PEDESTRIANS,       /* 1X / 2X / 3X / 4X (from the next game) */
     OPT_TRAFFIC,           /* 1X / 2X / 3X / 4X */
     OPT_SPRINT,            /* OFF / ON: the stamina sprint, every scheme (ENHANCEMENTS > SPRINT page; maintainer 2026-11-28) */
-    OPT_MORE_BLOOD,        /* OFF / ON: blood stays longer, dries, and the bodies stay with it */
+    OPT_MORE_BLOOD,        /* OFF / ON (GORE > LONGER BLOOD): pools dry twice as slowly and end as pale stains */
+    OPT_BLOOD_TRACKS,      /* OFF / ON: cars that run someone over leave bloody tyre tracks (GORE page) */
     OPT_CAMERA_DISTANCE,   /* 0.6X .. 2.0X: the view closer / further out (issues #2, #13; docs/re/camera_distance.md) */
     OPT_MANUAL_CAMERA,     /* OFF / ON: the CAMERA / ZOOM IN / ZOOM OUT buttons step CAMERA DISTANCE in play */
     /* GAMEPLAY > MINIMAP (maintainer 2026-11-27: one page, an ON/OFF switch per element) */
     OPT_MINIMAP,           /* OFF / ON */
     OPT_MINIMAP_SIZE,      /* SMALL / MEDIUM / LARGE */
     OPT_MINIMAP_ZOOM,      /* NEAR / MEDIUM / FAR */
+    OPT_MINIMAP_SHAPE,     /* SQUARE / ROUND */
     OPT_MINIMAP_X,         /* 0% .. 100% in 2.5% steps: left .. right (maintainer: free position) */
     OPT_MINIMAP_Y,         /* 0% .. 100%: top .. bottom */
     OPT_PAUSE_MAP,         /* OFF / ON: MAP line in the pause menu, the whole district */
-    OPT_NAV_ARROWS,        /* OFF / ON / NEAR TARGET: the game's own arrows */
+    OPT_NAV_ARROWS,        /* OFF / AT PLAYER / NEAR TARGET / ON MINIMAP / BOTH: the game's own arrows */
+    OPT_ARROW_PLACE,       /* ON MINIMAP: RIM / BY DISTANCE (a near target's arrow further in) */
+    OPT_TUTORIAL_ARROWS,   /* ON / OFF: the first district's arrows to its gangs' first phones (issue #14) */
     OPT_BLIP_MISSIONS,     /* OFF / ON: phones + mission targets */
     OPT_BLIP_PLACES,       /* OFF / ON: churches (save) + garages */
     OPT_BLIP_TOKENS,       /* OFF / ON */
@@ -75,6 +79,17 @@ enum {
     OPT_SPRINT_BAR_X,      /* 0% .. 100% in 2.5% steps: the bar's middle, left .. right (default 52.5%) */
     OPT_SPRINT_BAR_Y,      /* 0% .. 100%: the bar's top, top .. bottom (default 10%) */
     OPT_MOVEMENT,          /* CLASSIC / MODERN: how CONTROLLER CUSTOM walks (maintainer 2026-11-28, issue #12) */
+    OPT_LIGHTING,          /* ORIGINAL / ENHANCED: the game's lights per pixel + the port's own (render/gbh.c, docs/re/lighting.md) */
+    /* ENHANCEMENTS > GORE (maintainer 2026-12-03: every part of MORE BLOOD on its own switch) */
+    OPT_KEEP_BODIES,       /* OFF / ON: the dead stay while the player is near */
+    OPT_BIG_POOLS,         /* OFF / 5% .. ALWAYS: the share of pools drawn bigger (25 %) */
+    OPT_TRACKS_NPC,        /* OFF / 5% .. ALWAYS: an NPC car leaves tracks after running someone over */
+    OPT_TRACKS_PLAYER,     /* the same for the player's car */
+    OPT_DRIFT_BLOOD,       /* OFF / 5% .. ALWAYS: a car that ran someone over leaves its drift skid marks in blood */
+    OPT_DRIFT_PLAYER,      /* the same for the player's car, on its own (maintainer 2026-12-03) */
+    OPT_TRACKS_LEN,        /* RANDOM / SHORT / MEDIUM / LONG: how far the tyres stay bloody */
+    OPT_CAMERA_DISTANCE_CAR, /* as OPT_CAMERA_DISTANCE, in a car (issues #17, #18: on foot and in a car apart; no menu line) */
+    OPT_PAUSE_BACK,        /* DARK / CLEAR / BORDER: the pause menu's background (maintainer 2026-12-03) */
     OPT_COUNT
 };
 

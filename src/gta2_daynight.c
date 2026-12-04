@@ -12,6 +12,7 @@
  */
 #include "gta2_daynight.h"
 #include "gta2_options.h"
+#include "wr.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -19,7 +20,9 @@
 
 uint32_t gta2_game_ticks(void);
 
-#define DN_START_HOUR 8.0
+#define DN_START_HOUR 18.0   /* a new game: the sunset begins (maintainer 2026-12-03) */
+uint32_t gta2_game(void);
+extern uint8_t g_gta2_fe_bg;
 
 /* time of day -> the ambient; between two keys linear (hour, d, m, r, g, b):
  *   base = level's ambient raised toward full light by d (0 = the level's own, 1 = 255),
@@ -98,13 +101,26 @@ double gta2_daynight_hour(void)
     double cycle = s[0] + s[1] + s[2] + s[3];
     if (cycle <= 0)
         return 12.0;   /* every phase OFF: day */
+    /* each game its own start (maintainer 2026-12-03): a new one at DN_START_HOUR, a loaded save (RESUME SAVED STATUS,
+     * LOAD GAME) at a random hour; GTA2_DAYNIGHT_START=<hour> fixes it (tests / screenshots) */
     static double start_h = -1;
-    if (start_h < 0) {   /* GTA2_DAYNIGHT_START=<hour>: tests / screenshots at a fixed time of day */
+    static uint32_t start_tick, game_seen;
+    uint32_t g = gta2_game();
+    if (start_h < 0 || (g && g != game_seen)) {
         const char *e = getenv("GTA2_DAYNIGHT_START");
-        start_h = e && *e ? fmod(fabs(atof(e)), 24.0) : DN_START_HOUR;
+        if (e && *e)
+            start_h = fmod(fabs(atof(e)), 24.0);
+        else if (g && g_gta2_fe_bg == 0x10)
+            start_h = (double)((wr_time_ms() * 2654435761u >> 8) % 2400u) / 100.0;
+        else
+            start_h = DN_START_HOUR;
+        game_seen = g ? g : game_seen;
+        start_tick = gta2_game_ticks();
+        if (g)
+            wr_log("day / night: %s at %.2f h", g_gta2_fe_bg == 0x10 ? "loaded game" : "new game", start_h);
     }
-    /* the game's logic ticks (30 a second; still in pause and menus) */
-    double t = fmod(secs_of_hour(start_h, s) + (double)gta2_game_ticks() / 30.0, cycle);
+    /* the game's logic ticks since this game's start (30 a second; still in pause and menus) */
+    double t = fmod(secs_of_hour(start_h, s) + (double)(gta2_game_ticks() - start_tick) / 30.0, cycle);
     for (int i = 0; i < 4; i++) {
         if (t < s[i])
             return fmod(k_ph_from[i] + t / s[i] * k_ph_len[i], 24.0);

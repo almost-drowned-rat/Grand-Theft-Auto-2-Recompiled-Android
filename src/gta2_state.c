@@ -77,8 +77,9 @@ static float left_push(float *sx, float *sy)
     int dx, dy;
     float lx, ly, a, b;
     *sx = *sy = 0;
-    wr_pad_stick(sx, sy);
-    if (sqrtf(*sx * *sx + *sy * *sy) < 0.3f && wr_pad_dpad(&dx, &dy)) {   /* MODERN's d-pad walks (as before) */
+    if (gta2_walk_vector(sx, sy))   /* CUSTOM: WALK UP / DOWN / LEFT / RIGHT, whatever they are on (2026-12-03) */
+        ;
+    else if (wr_pad_stick(sx, sy), sqrtf(*sx * *sx + *sy * *sy) < 0.3f && wr_pad_dpad(&dx, &dy)) {   /* MODERN's d-pad walks (as before) */
         *sx = (float)dx;
         *sy = (float)dy;
     }
@@ -429,7 +430,7 @@ static void modern_on_foot_steer(uint32_t player, uint32_t ped)
     int kbm = gta2_kbm_sticks(&klx, &kly, &krx, &kry);   /* MODERN keyboard + mouse */
     if ((!SCHEME_MODERNISH() && !kbm) || !player || !ped || !wr_mem_valid(ped, 0x180))
         return;
-    wr_pad_stick_right(&rx, &ry);
+    gta2_aim_stick(&rx, &ry);   /* the right stick (CUSTOM walking with it: the left one) */
     if (gta2_pan_held())   /* ANALOGUE: the right stick pans the camera meanwhile (gta2_input.c) */
         rx = ry = 0;
     if (kbm && rx * rx + ry * ry < 0.1f) {   /* MODERN keyboard: the mouse aims */

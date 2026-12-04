@@ -214,6 +214,13 @@ static float trigger_pull(int right)
             best = a;
     }
     SDL_free(ids);
+    /* the keyboard as a controller (KEYBOARD MODERN): P / Z are RT / LT (winrecomp's k_kb_pad) - a full pull */
+    if (wr_pad_keyboard_is_pad() && SDL_WasInit(SDL_INIT_VIDEO)) {
+        const bool *k = SDL_GetKeyboardState(&n);
+        int sc = right ? SDL_SCANCODE_P : SDL_SCANCODE_Z;
+        if (k && sc < n && k[sc])
+            best = 1.0f;
+    }
     return best;
 }
 
@@ -404,8 +411,7 @@ void gta2_feel_car_step(void)
     }
     if (!steer_on)
         return;
-    float sx, sy;
-    stick_xy(gta2_steer_stick(), &sx, &sy);
+    float sx = gta2_steer_axis();   /* the left stick; CUSTOM: STEER LEFT / RIGHT (2026-12-03) */
     float t = steer_of(sx);
     const gta2_feel *f = gta2_feel_get();
     float hold = f->steer_hold < 1.0f ? 1.0f : f->steer_hold;

@@ -9,6 +9,11 @@
 - **Released builds** also carry SDL 3 (zlib), librashader (MPL-2.0, unchanged; Linux and Windows), capstone
   (BSD-3-Clause), pefile (MIT), unshield (MIT), CPython (PSF) and the LLVM compiler (Apache-2.0 WITH
   LLVM-exception); their licence texts are in the release.
+- **The example mods** (`examples/mods/`): `hello/` is the port's own (MIT). `rtx-remix/` is the graphics part of
+  [gta2-rtx-remix](https://github.com/gebdag/gta2-rtx-remix) by gebdag, in the 64-bit form 60plus made for this
+  port (issue #1): MIT, see `examples/mods/rtx-remix/LICENSE.gta2-rtx-remix`. Its `deps/bridge_api/` headers are
+  NVIDIA's RTX Remix API (MIT, notice in each file). The RTX Remix runtime itself (dxvk-remix, zlib) is not part of
+  the repository or the mod download; the player gets it from its own release.
 - **The translations pack** (`GTA2-translations.pak`): the translated texts by this project; the fonts in it are
   Noto Sans and Noto Sans CJK (SIL Open Font License 1.1).
 

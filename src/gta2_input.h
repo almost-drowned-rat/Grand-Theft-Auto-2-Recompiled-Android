@@ -16,7 +16,11 @@ int  gta2_bind_count(int keyboard);
 int  gta2_bind_rows(int keyboard);
 const char *gta2_bind_row(int keyboard, int r, int *bind);
 const char *gta2_bind_label(int keyboard, int i);
-void gta2_bind_value(int keyboard, int i, char *out, size_t cap);
+void gta2_bind_value(int keyboard, int i, int col, char *out, size_t cap);   /* col: the first / second binding */
+void gta2_bind_column(int col);     /* CUSTOM MAPPING: the binding (0 / 1) a press, Y sets */
+int  gta2_bind_column_get(void);
+void gta2_bind_begin(int keyboard, int i);   /* before waiting: the binding the press sets (2nd if there is one) */
+void gta2_bind_end(int keyboard, int i);     /* after the press (or cancel): tidies the two bindings */
 int  gta2_bind_set_pad(int i, int control);   /* 0: refused (MODERN: not one of its buttons); control may be a combination */
 int  gta2_bind_can_modify(int c);             /* c may be held first for a combination (a button or the d-pad) */
 int  gta2_bind_combo(int mod, int c);         /* the binding value "hold mod, press c" */
@@ -36,9 +40,13 @@ int  gta2_brake_analogue(void);
 /* the stick that steers the car in this scheme: 0 none, 1 left, 2 right (CUSTOM: LEFT / RIGHT on the d-pad = the left
  * stick, on R-STICK LEFT / RIGHT = the right one) */
 int  gta2_steer_stick(void);
+int  gta2_walk_vector(float *x, float *y);   /* CUSTOM: WALK UP / DOWN / LEFT / RIGHT as a direction; 0 = not CUSTOM */
+void gta2_aim_stick(float *x, float *y);     /* the stick that aims on foot */
+float gta2_steer_axis(void);                 /* analogue steering -1..1 (CUSTOM: STEER LEFT / RIGHT) */
 int  gta2_gas_on_rt(void);      /* gas is mapped to R2: the pedal is analogue (gta2_feel.c) */
 int  gta2_brake_on_lt(void);     /* brake / reverse is mapped to L2: analogue too */
 void gta2_camera_keys(void);   /* CAMERA KEYS: once per frame in play */
+int  gta2_map_key_pressed(void);   /* OPEN MAP: 1 on its press (every pause-menu step) */
 void gta2_keys_apply(void);
 /* CONTROL OVERVIEW rows: function, "controller   |   keyboard" for the schemes in use */
 int  gta2_overview_count(void);

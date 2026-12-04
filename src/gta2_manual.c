@@ -18,6 +18,7 @@
 #include "gta2_state.h"
 #include "gta2_options.h"
 #include "gta2_saveany.h"
+#include "mods/gta2_mods.h"
 #include "platform/wr_platform.h"
 #include <stdio.h>
 
@@ -737,6 +738,32 @@ void sub_00434B80(RECOMP_PARAMS)
     sub_00434B80_gen(ctx, base);
 }
 
+/* ---- the same for a ped's x, y (thiscall ped, (int *out), ret 4) ------------------------------------------------
+ * sub_00435C20 copies the body's x, y ([ped+0x168] +0x98 / +0x9C) without a test. sub_00490130 (0x004902DE) asked
+ * for a ped that had no body - in a car, or getting in / out - and the game read guest 0x98 (play test 2026-12-03,
+ * twice, with and without RTX). Without a body: the car sprite's x, y ([car+0x50] +0x14 / +0x18, the same Q14 world
+ * units) if it has one, else 0, 0. Logged (a few times) with the caller. */
+extern void sub_00435C20_gen(RECOMP_PARAMS);
+void sub_00435C20(RECOMP_PARAMS)
+{
+    uint32_t ped = ctx->r_ecx;
+    if (ped && !wr_rd32(ped + 0x168)) {
+        uint32_t out = wr_rd32(ctx->r_esp + 4), car = wr_rd32(ped + 0x16C), spr = car ? wr_rd32(car + 0x50) : 0;
+        static int logged;
+        if (logged < 5) {
+            logged++;
+            wr_log("ped place: ped %08X has no body (car %08X, caller %08X) - %s", ped, car, wr_rd32(ctx->r_esp),
+                   spr ? "the car's place" : "0, 0");
+        }
+        wr_wr32(out, spr ? wr_rd32(spr + 0x14) : 0);
+        wr_wr32(out + 4, spr ? wr_rd32(spr + 0x18) : 0);
+        ctx->r_eax = out;
+        ctx->r_esp += 8;   /* ret 4 */
+        return;
+    }
+    sub_00435C20_gen(ctx, base);
+}
+
 /* ---- the pause menu over the HUD ---------------------------------------------------------- */
 extern void sub_004CA440_gen(RECOMP_PARAMS);
 void sub_004CA440(RECOMP_PARAMS)   /* draws the HUD each frame (thiscall HUD) */
@@ -751,7 +778,12 @@ void sub_004CA440(RECOMP_PARAMS)   /* draws the HUD each frame (thiscall HUD) */
     gbh_daynight_world_end();       /* DAY / NIGHT: the world is drawn - the HUD's sprites carry the same light flag */
     gta2_radar_draw(ctx);   /* MINIMAP: over the world, under all of the game's HUD (texts, bars, panels); reads the
                              * HUD (ecx) for the subtitle */
+    int mod_hooks = gta2_mods_any_hooks();   /* MODS: the HUD's draw (RTX Remix: its HUD layer) */
+    if (mod_hooks)
+        gta2_mods_hud_draw(1);
     sub_004CA440_gen(ctx, base);
+    if (mod_hooks)
+        gta2_mods_hud_draw(0);
     uint32_t eax = ctx->r_eax;
     gta2_radio_label_draw(ctx);   /* MIXTAPE: station + song for a moment */
     gta2_sprint_bar_draw();       /* SPRINT BAR: stamina, on foot */
@@ -764,16 +796,63 @@ extern void sub_004C9FA0_gen(RECOMP_PARAMS);
 /* The HUD's navigation arrows (thiscall arrow manager, plain ret; only drawing, docs/re/minimap.md 2.3):
  * NAVIGATION ARROWS decides which of the game's arrows show. */
 extern void sub_004C84C0_gen(RECOMP_PARAMS);
+/* one more run of the game's arrow draw (thiscall, plain ret): the return address pushed again */
+static void arrows_draw_again(RECOMP_PARAMS, uint32_t mgr, uint32_t ret)
+{
+    ctx->r_esp -= 4;
+    MEM32(ctx->r_esp) = ret;
+    ctx->r_ecx = mgr;
+    sub_004C84C0_gen(ctx, base);
+}
+
+/* the arrows moved to the minimap's rim (maintainer 2026-12-03): a thin dark outline - their shape in black, shifted by
+ * 1 pixel four ways - then the arrows three times over it (their colours back over the dark, the see-through grey one
+ * stronger). first: the game's own call (its return address still on the stack) is the first of them. */
+static void arrows_rim_draws(RECOMP_PARAMS, uint32_t mgr, uint32_t ret, int first)
+{
+    static const float off[4][2] = { { -1.0f, 0 }, { 1.0f, 0 }, { 0, -1.0f }, { 0, 1.0f } };
+    void gbh_force_colour(uint32_t rgba);
+    void gta2_radar_arrows_shift(uint32_t mgr, float dx, float dy);
+    for (int k = 0; k < 7; k++) {
+        if (k < 4) {
+            gta2_radar_arrows_shift(mgr, off[k][0], off[k][1]);
+            gbh_force_colour(0x50000000u);   /* soft (maintainer: too hard and dark) */
+        } else if (k == 4) {
+            gta2_radar_arrows_shift(mgr, 0, 0);
+            gbh_force_colour(0);
+        }
+        if (k == 0 && first)
+            sub_004C84C0_gen(ctx, base);
+        else
+            arrows_draw_again(ctx, base, mgr, ret);
+    }
+}
+
 void sub_004C84C0(RECOMP_PARAMS)
 {
     uint32_t mgr = ctx->r_ecx;
     uint32_t hidden = gta2_radar_arrows_hide(mgr);   /* bit i: arrow i hidden for this draw */
+    int gta2_radar_arrows_on_rim(void);
+    uint32_t gta2_radar_arrows_rim(uint32_t mgr);
     if (hidden == 0xFFFFFFFFu) {
         ctx->r_esp += 4;   /* ret: no arrows */
         return;
     }
-    sub_004C84C0_gen(ctx, base);
+    uint32_t ret = MEM32(ctx->r_esp);
+    if (gta2_radar_arrows_on_rim()) {   /* ON MINIMAP */
+        arrows_rim_draws(ctx, base, mgr, ret, 1);
+        gta2_radar_arrows_restore(mgr, hidden);
+        return;
+    }
+    sub_004C84C0_gen(ctx, base);   /* at the player */
     gta2_radar_arrows_restore(mgr, hidden);
+    /* BOTH: then on the minimap's rim too */
+    uint32_t h2 = gta2_radar_arrows_rim(mgr);
+    if (h2 == 0xFFFFFFFFu)
+        return;
+    if (gta2_radar_arrows_on_rim())
+        arrows_rim_draws(ctx, base, mgr, ret, 0);
+    gta2_radar_arrows_restore(mgr, h2);
 }
 
 void sub_004C9FA0(RECOMP_PARAMS)   /* the game's PAUSED panel (thiscall, plain ret) */
@@ -1195,11 +1274,18 @@ static void light_log(uint32_t spr)
     last_a4 = a4;
 }
 
+/* the sprite object sub_004BE060 is drawing (0 outside it): gbh.c reads what it is (car / person) where the picture
+ * alone does not say - a car with a door open is drawn from a copy the game builds with the delta in it */
+uint32_t g_gta2_object_drawing;
+
 void sub_004BE060(RECOMP_PARAMS)   /* draws one sprite through gbh_DrawQuad (thiscall sprite) */
 {
     g_gta2_sprite_draws++;
     float sc, ti, al;
     uint32_t spr = ctx->r_ecx;
+    g_gta2_object_drawing = spr;
+    if (gta2_mods_any_hooks())   /* MODS: the sprite object being drawn (RTX Remix: world sprites in 3D) */
+        gta2_mods_object_draw(spr);
     light_log(spr);
     uint32_t lights_saved = 0, lights_car = daylight_mask_begin(spr, &lights_saved);
     g_lamp_patch = 0;   /* painted headlamps follow the bits: DAY / NIGHT on, a car, not a pop-up car */
@@ -1237,6 +1323,9 @@ void sub_004BE060(RECOMP_PARAMS)   /* draws one sprite through gbh_DrawQuad (thi
     if (lights_car)
         MEM32(lights_car + 8) = lights_saved;   /* the real lights back */
     g_lamp_patch = 0;
+    g_gta2_object_drawing = 0;
+    if (gta2_mods_any_hooks())
+        gta2_mods_object_draw(0);   /* MODS: the draw is over */
 }
 
 /* 0x00421000 a sprite from the pool (ecx = pool, the free list at [pool]): FRAME RATE forgets what
@@ -1246,6 +1335,20 @@ void sub_00421000(RECOMP_PARAMS)
 {
     sub_00421000_gen(ctx, base);
     gta2_fps_sprite_born(ctx->r_eax);
+}
+
+/* 0x004411B0 the pedestrian death handler (thiscall ped): every death ends here. MODS see the ped before the
+ * handler runs (gta2-rtx-remix patched its first instructions for that); the game's registers are kept. */
+extern void sub_004411B0_gen(RECOMP_PARAMS);
+void sub_004411B0(RECOMP_PARAMS)
+{
+    if (gta2_mods_any_hooks()) {
+        uint32_t r[7] = { ctx->r_eax, ctx->r_ecx, ctx->r_edx, ctx->r_ebx, ctx->r_esi, ctx->r_edi, ctx->r_ebp };
+        gta2_mods_ped_death(ctx->r_ecx);
+        ctx->r_eax = r[0]; ctx->r_ecx = r[1]; ctx->r_edx = r[2]; ctx->r_ebx = r[3];
+        ctx->r_esi = r[4]; ctx->r_edi = r[5]; ctx->r_ebp = r[6];
+    }
+    sub_004411B0_gen(ctx, base);
 }
 
 /* ---- PEDESTRIANS 1x..4x (gta2_gameplay.c) ------------------------------------------------ */
@@ -1261,7 +1364,7 @@ void sub_004416B0(RECOMP_PARAMS)   /* the ped manager's constructor: a new game 
 extern void sub_00403890_gen(RECOMP_PARAMS);
 void sub_00403890(RECOMP_PARAMS)   /* ped pool pop (thiscall pool): it had no test for an empty pool */
 {
-    if (!MEM32(ctx->r_ecx)) {
+    if (!MEM32(ctx->r_ecx) && !(ctx->r_ecx == MEM32(0x005E5BBCu) && gta2_peds_grow(ctx))) {
         static int n;
         if (n++ < 5)
             wr_log("pedestrians: ped pool empty - no new ped");

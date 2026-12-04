@@ -14,6 +14,7 @@
 #include "gta2_render.h"
 #include "../gta2_options.h"
 #include "../gta2_shaders.h"
+#include "../mods/gta2_mods.h"   /* a renderer mod (RTX Remix) draws instead: g_mod_r */
 #include "platform/wr_platform.h"
 #include "post/shader_pass.h"
 
@@ -35,7 +36,8 @@ static uint32_t g_device;       /* the one VidDevice record */
 
 static void ensure_vk(void)
 {
-    if (g_gfx.vk || wr_platform_headless())
+    /* a renderer mod owns the window (RTX Remix: its own swapchain on it), so no second one */
+    if (g_gfx.vk || g_mod_r || wr_platform_headless())
         return;
     SDL_Window *win = wr_main_window();
     if (!win)
@@ -150,6 +152,28 @@ void gfx_flip(void)
             fps_f0 = g_gfx.frames;
         }
     }
+    if (g_mod_r) {   /* the mod presented at gbh_EndScene */
+        if (g_mod_r->flip)
+            g_mod_r->flip();
+        if (g_wr_screenshot_request) {   /* F12: the capture folder as always, the picture from the mod */
+            g_wr_screenshot_request = 0;
+            char dir[1200], path[1300];
+            if (wr_capture_dir(g_gfx.frames, dir, sizeof dir)) {
+                snprintf(path, sizeof path, "%s/shown.png", dir);
+                int ok = g_mod_r->screenshot && g_mod_r->screenshot(path);
+                wr_log("F12 capture: %s (%s)", dir, ok ? "picture from the renderer mod" : "the renderer mod wrote none");
+                snprintf(path, sizeof path, "%s/info.txt", dir);
+                FILE *f = fopen(path, "w");
+                if (f) {
+                    fprintf(f, "frame %llu\ngame mode %ux%u\nrenderer: mod (shown.png = its picture)\n",
+                            (unsigned long long)g_gfx.frames, g_gfx.w, g_gfx.h);
+                    gbh_write_sprites(f);
+                    fclose(f);
+                }
+            }
+        }
+        return;
+    }
     if (!g_gfx.vk)
         return;
     if (!g_gfx.cmd && !gfx_begin_drawing())
@@ -195,6 +219,7 @@ void gfx_flip(void)
                         g_vk.extent.width, g_vk.extent.height);
                 fprintf(f, "aspect %.4f, display mode %d, texture filter %d, shader %s\n", opt_aspect_ratio(),
                         opt_display_mode(), opt_texture_filter(), g_gfx.shader_on ? "on" : "off");
+                gbh_write_sprites(f);
                 fclose(f);
             }
         } else {
@@ -330,6 +355,11 @@ void gfx_apply_window(void)
     SDL_SyncWindow(win);
     if (g_gfx.vk)
         g_vk.need_recreate = 1;
+    if (g_mod_r && g_mod_r->window_resized) {
+        int pw = 0, ph = 0;
+        SDL_GetWindowSizeInPixels(win, &pw, &ph);
+        g_mod_r->window_resized(pw, ph);
+    }
 }
 
 void gfx_apply_vsync(int on)
@@ -349,6 +379,11 @@ void gfx_set_mode(uint32_t w, uint32_t h)
     g_gfx.w = w;
     g_gfx.h = h;
     setup_window();
+    /* RECOMP OPTIONS > MODS: a renderer mod takes the window before Vulkan would (tried once; it may decline) */
+    if (!g_mod_r)
+        gta2_mods_renderer_start();
+    if (g_mod_r && g_mod_r->set_mode)
+        g_mod_r->set_mode((int)w, (int)h);
     gbh_flush();
     if (g_gfx.cmd) {
         if (g_gfx.in_target) {
@@ -367,6 +402,7 @@ void gfx_set_mode(uint32_t w, uint32_t h)
 
 void gfx_shutdown(void)
 {
+    gta2_mods_shutdown();
     gbh_flush();
     if (g_gfx.cmd) {
         if (g_gfx.in_target)
@@ -636,6 +672,8 @@ WR_HANDLER(Vid_ClearScreen)
     g_gfx.clear_rgba[1] = (float)g / 255.0f;
     g_gfx.clear_rgba[2] = (float)b / 255.0f;
     g_gfx.clear_rgba[3] = 1.0f;
+    if (g_mod_r && g_mod_r->screen_clear)   /* the menu repaints only after a clear: its 2D layer may go */
+        g_mod_r->screen_clear();
     /* gta2 always clears the whole screen right after a flip: the next
      * frame's target pass starts with this clear. Inside a pass: clear now. */
     if (g_gfx.in_target && g_gfx.cmd) {
@@ -714,6 +752,11 @@ int gta2_display_refresh_mhz(void)
 void gfx_show_frame_bgrx(const uint8_t *px, uint32_t w, uint32_t h, uint32_t pitch)
 {
     g_gfx.frames++;
+    if (g_mod_r) {
+        if (g_mod_r->movie_frame)
+            g_mod_r->movie_frame(px, (int)w, (int)h, (int)pitch);
+        return;
+    }
     ensure_vk();
     if (!g_gfx.vk)
         return;

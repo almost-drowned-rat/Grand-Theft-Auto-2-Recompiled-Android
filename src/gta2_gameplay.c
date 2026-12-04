@@ -70,7 +70,7 @@ int gta2_body_before_tick(uint32_t ped)
 {
     new_game_check();
     int i = body_index(ped);
-    if (!opt_get(OPT_MORE_BLOOD) || !wr_mem_valid(ped, 0x280) || wr_rd32(ped + 0x278) != 9 ||
+    if (!opt_get(OPT_KEEP_BODIES) || !wr_mem_valid(ped, 0x280) || wr_rd32(ped + 0x278) != 9 ||
         wr_rd32(ped + 0x234) == 2) {   /* not dead (a reused slot), or already being removed */
         if (i >= 0)
             body_drop(i);
@@ -177,7 +177,8 @@ void gta2_blood_before_tick(uint32_t p)
 void gta2_sprite_look(uint32_t spr, float *scale, float *tint, float *alpha)
 {
     *scale = *tint = *alpha = 1.0f;
-    if (!opt_get(OPT_MORE_BLOOD) || !wr_mem_valid(spr, 0x24))
+    int big = opt_get(OPT_BIG_POOLS), longer = opt_get(OPT_MORE_BLOOD);
+    if ((!big && !longer) || !wr_mem_valid(spr, 0x24))
         return;
     uint32_t st = wr_rd32(0x00665B40u);
     if (!st)
@@ -188,8 +189,10 @@ void gta2_sprite_look(uint32_t spr, float *scale, float *tint, float *alpha)
     /* by chance (fixed per pool: from its position) the bigger pool */
     uint32_t h = wr_rd32(spr + 0x14) * 2654435761u ^ wr_rd32(spr + 0x18) * 40503u;
     h ^= h >> 15;
-    if ((h & 3) == 0)
+    if (big && (int)(h % 100u) < 5 * big)   /* GORE > BIGGER POOLS: that share of the pools, fixed per pool */
         *scale = 1.6f;
+    if (!longer)
+        return;
     int k = life_slot(spr, 0);
     if (k < 0)
         return;
@@ -236,7 +239,7 @@ static void new_game_check(void)
 #define PED_SIZE      0x294u
 #define PHYS_SIZE     0xB4u
 
-#define MAX_EXTRA 8   /* extra arrays per pool and game (each raise of K adds one) */
+#define MAX_EXTRA 24  /* extra arrays per pool and game (each raise of K adds one, each empty pool one: gta2_peds_grow) */
 static uint32_t g_extra[3][MAX_EXTRA];
 static int g_nextra[3];
 static int g_n_extra_ped;     /* extra peds in the pool now */
@@ -291,6 +294,29 @@ static void peds_apply(X86Ctx *ctx, uint32_t mgr)
     g_ped_factor = k;
     wr_wr16(mgr, (uint16_t)(50 * k));
     wr_log("pedestrians: %dx (%d extra peds, cap %d)", k, g_n_extra_ped, 50 * k);
+}
+
+/* The ped pool is empty (issue #19: a car with its driver made in a mission - sub_004AA7B0 -> sub_0043DF60 - does not
+ * test for it and crashed; kept bodies and 4X pedestrians use many): 64 more peds, physics objects and list nodes at
+ * once, so the pop goes on. 1 = grown. */
+int gta2_peds_grow(X86Ctx *ctx)
+{
+    uint32_t pool = wr_rd32(0x005E5BBCu), phys = wr_rd32(0x0066A3B4u), nodes = wr_rd32(0x005E5FBCu);
+    if (!pool || !phys || !nodes || g_nextra[0] >= MAX_EXTRA || g_nextra[1] >= MAX_EXTRA || g_nextra[2] >= MAX_EXTRA)
+        return 0;
+    uint32_t a = prepend(ctx, pool, 64, PED_SIZE, 0x160u, FN_PED_CTOR);
+    if (!a)
+        return 0;
+    g_extra[0][g_nextra[0]++] = a;
+    g_n_extra_ped += 64;
+    uint32_t b = prepend(ctx, phys, 64, PHYS_SIZE, 0x78u, FN_PHYS_CTOR);   /* each ped takes a physics object */
+    if (b)
+        g_extra[1][g_nextra[1]++] = b;
+    uint32_t c = prepend(ctx, nodes, 48, 8u, 4u, 0);
+    if (c)
+        g_extra[2][g_nextra[2]++] = c;
+    wr_log("pedestrians: ped pool empty - 64 more peds (%d extra now)", g_n_extra_ped);
+    return 1;
 }
 
 /* After the ped manager's constructor (sub_004416B0): a new game. */
@@ -378,7 +404,9 @@ void gta2_camera_distance_apply(void)
     static int applied = -1;
     /* the step the camera buttons set; MANUAL CAMERA off = the game's own distance (maintainer 2026-11-27:
      * no CAMERA DISTANCE line in the menu) */
-    int c = opt_get(OPT_MANUAL_CAMERA) ? opt_get(OPT_CAMERA_DISTANCE) : CAM_DIST_1X;
+    /* on foot and in a car each their own (issues #17, #18): getting in or out glides to the other one */
+    int c = opt_get(OPT_MANUAL_CAMERA) ? opt_get(gta2_player_driving() ? OPT_CAMERA_DISTANCE_CAR : OPT_CAMERA_DISTANCE)
+                                       : CAM_DIST_1X;
     if (c == applied || !wr_mem_valid(ZOOM_WALK, 4) || !wr_mem_valid(ZOOM_DEAD, 4) ||
         !wr_mem_valid(CHASE_ACCEL, 4) || !wr_mem_valid(CHASE_TOP, 4))
         return;

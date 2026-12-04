@@ -27,3 +27,25 @@
 38000 Up 5000
 44000 Return 200
 46000 Down 3000
+# 2026-12-02 (agent L, ENHANCED LIGHTING): out of the car, then every weapon in turn (X = next weapon, Left_Ctrl =
+# fire; the test profile has the all-weapons cheat): muzzle flashes, rockets, molotovs, grenades, the flamethrower
+49500 Return 200
+51000 Left_Ctrl 1500
+53000 X 100
+53500 Left_Ctrl 1500
+55500 X 100
+56000 Left_Ctrl 1500
+58000 X 100
+58500 Left_Ctrl 1500
+60500 X 100
+61000 Left_Ctrl 1500
+63000 X 100
+63500 Left_Ctrl 1500
+65500 X 100
+66000 Left_Ctrl 1500
+68000 X 100
+68500 Left_Ctrl 1500
+70500 X 100
+71000 Left_Ctrl 2500
+74000 X 100
+74500 Left_Ctrl 2500

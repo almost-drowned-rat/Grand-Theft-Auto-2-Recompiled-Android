@@ -30,6 +30,8 @@ typedef struct {
 
 static const char *const v_display[] = { "windowed", "borderless", "fullscreen" };
 static const char *const l_display[] = { "WINDOWED", "BORDERLESS", "FULLSCREEN" };
+static const char *const v_lighting[] = { "original", "enhanced" };
+static const char *const l_lighting[] = { "ORIGINAL", "ENHANCED" };
 static const char *const v_res[] = { "native", "480", "720", "1080", "1440", "2160" };
 static const char *const l_res[] = { "NATIVE", "480P", "720P", "1080P", "1440P", "2160P" };
 static const char *const v_aspect[] = { "4:3", "16:9", "16:10", "21:9" };
@@ -63,6 +65,13 @@ static const char *const v_factor[] = { "1", "2", "3", "4" };
 static const char *const l_factor[] = { "1X", "2X", "3X", "4X" };
 static const char *const v_onoff[] = { "0", "1" };
 static const char *const l_onoff[] = { "OFF", "ON" };
+/* GORE's chances in 5 % steps (maintainer 2026-12-03); the values of before (0 / 25 / 50 / 75 / 100) stay valid */
+static const char *const v_chance[] = { "0", "5", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55", "60", "65",
+                                        "70", "75", "80", "85", "90", "95", "100" };
+static const char *const l_chance[] = { "OFF", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%", "50%",
+                                        "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "ALWAYS" };
+static const char *const v_tlen[] = { "random", "short", "medium", "long" };
+static const char *const l_tlen[] = { "RANDOM", "SHORT", "MEDIUM", "LONG" };
 static const char *const v_size[] = { "small", "medium", "large" };
 static const char *const l_size[] = { "SMALL", "MEDIUM", "LARGE" };
 static const char *const v_zoom[] = { "near", "medium", "far" };
@@ -76,12 +85,18 @@ static const char *const l_pct[] = {
     "0%", "2.5%", "5%", "7.5%", "10%", "12.5%", "15%", "17.5%", "20%", "22.5%", "25%", "27.5%", "30%", "32.5%",
     "35%", "37.5%", "40%", "42.5%", "45%", "47.5%", "50%", "52.5%", "55%", "57.5%", "60%", "62.5%", "65%", "67.5%",
     "70%", "72.5%", "75%", "77.5%", "80%", "82.5%", "85%", "87.5%", "90%", "92.5%", "95%", "97.5%", "100%" };
-static const char *const v_arrows[] = { "0", "1", "near" };
+static const char *const v_arrows[] = { "0", "1", "near", "map", "both" };
 /* 0.6X / 0.8X closer (issue #13): MANUAL CAMERA's fixed height makes 1.0X higher than the game's own view; 0.6X
  * is about the original on foot. Index CAM_DIST_1X = 1.0X (gta2_options.h). */
 static const char *const v_camdist[] = { "0.6", "0.8", "1", "1.25", "1.5", "1.75", "2" };
 static const char *const l_camdist[] = { "0.6X", "0.8X", "1.0X", "1.25X", "1.5X", "1.75X", "2.0X" };
-static const char *const l_arrows[] = { "OFF", "ON", "NEAR TARGET" };
+static const char *const v_pback[] = { "dark", "clear" };   /* BORDER dropped (maintainer 2026-12-03) */
+static const char *const l_pback[] = { "DARK", "CLEAR" };
+static const char *const v_shape[] = { "square", "round" };
+static const char *const l_shape[] = { "SQUARE", "ROUND" };
+static const char *const v_aplace[] = { "rim", "distance" };
+static const char *const l_aplace[] = { "RIM", "BY DISTANCE" };
+static const char *const l_arrows[] = { "OFF", "AT PLAYER", "NEAR TARGET", "ON MINIMAP", "BOTH" };
 static const char *const v_dpreset[] = { "1", "2", "3", "custom" };   /* DAY / NIGHT > PRESET */
 static const char *const l_dpreset[] = { "PRESET 1", "PRESET 2", "PRESET 3", "CUSTOM" };
 #define DN_SECS_MAX 7200   /* a phase: up to 7200 s */
@@ -250,27 +265,48 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_TRAFFIC]        = { "TRAFFIC", "traffic", 4, v_factor, l_factor, 0, apply_peds },
     /* the stamina sprint in every scheme (maintainer 2026-11-28; its numbers: OPT_SPRINT_PRESET) */
     [OPT_SPRINT]         = { "SPRINT", "sprint", 2, v_onoff, l_onoff, 1, apply_nothing },
-    [OPT_MORE_BLOOD]     = { "MORE BLOOD", "more_blood", 2, v_onoff, l_onoff, 0, apply_nothing },
+    /* on by default (maintainer 2026-12-02) */
+    [OPT_MORE_BLOOD]     = { "LONGER BLOOD", "more_blood", 2, v_onoff, l_onoff, 1, apply_nothing },
+    /* GORE page (maintainer 2026-12-03): MORE BLOOD's parts apart, all on as MORE BLOOD was; the tracks: NPC cars
+     * always, the player's car one in four */
+    [OPT_KEEP_BODIES]    = { "KEEP BODIES", "keep_bodies", 2, v_onoff, l_onoff, 1, apply_nothing },
+    [OPT_BIG_POOLS]      = { "BIGGER POOLS", "bigger_pools_pct", 21, v_chance, l_chance, 5, apply_nothing },   /* 25 % */
+    [OPT_TRACKS_NPC]     = { "TRACKS NPC CARS", "blood_tracks_npc", 21, v_chance, l_chance, 20, apply_nothing },
+    [OPT_TRACKS_PLAYER]  = { "TRACKS YOUR CAR", "blood_tracks_player", 21, v_chance, l_chance, 5, apply_nothing },
+    [OPT_DRIFT_BLOOD]    = { "DRIFT NPC CARS", "blood_drift_npc", 21, v_chance, l_chance, 20, apply_nothing },
+    [OPT_DRIFT_PLAYER]   = { "DRIFT YOUR CAR", "blood_drift_player", 21, v_chance, l_chance, 5, apply_nothing },
+    [OPT_TRACKS_LEN]     = { "TRACK LENGTH", "blood_tracks_length", 4, v_tlen, l_tlen, 0, apply_nothing },
+    /* its own switch, on by default (maintainer 2026-12-02) */
+    [OPT_BLOOD_TRACKS]   = { "BLOOD TRACKS", "blood_tracks", 2, v_onoff, l_onoff, 1, apply_nothing },
     /* no menu line: the camera buttons step it, MANUAL CAMERA off means 1.0X (maintainer 2026-11-27) */
-    [OPT_CAMERA_DISTANCE] = { "CAMERA DISTANCE", "camera_distance", 7, v_camdist, l_camdist, CAM_DIST_1X, apply_nothing },
+    [OPT_CAMERA_DISTANCE] = { "DISTANCE ON FOOT", "camera_distance", 7, v_camdist, l_camdist, CAM_DIST_1X, apply_nothing },
+    /* issues #17 / #18: the car's own distance, the camera changes to it when the player gets in and out */
+    [OPT_CAMERA_DISTANCE_CAR] = { "DISTANCE IN A CAR", "camera_distance_car", 7, v_camdist, l_camdist, CAM_DIST_1X,
+                                  apply_nothing },
     /* off by default (maintainer 2026-11-27: a changed distance made the camera correct itself all the time) */
     [OPT_MANUAL_CAMERA]  = { "MANUAL CAMERA", "manual_camera", 2, v_onoff, l_onoff, 0, apply_nothing },
     [OPT_MINIMAP]        = { "MINIMAP", "minimap", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_MINIMAP_SIZE]   = { "SIZE", "minimap_size", 3, v_size, l_size, 0, apply_nothing },   /* SMALL (maintainer) */
     [OPT_MINIMAP_ZOOM]   = { "ZOOM", "minimap_zoom", 3, v_zoom, l_zoom, 0, apply_nothing },   /* NEAR */
+    /* ROUND by default (maintainer 2026-12-03: "rund für minimap ist eigentlich standard") */
+    [OPT_MINIMAP_SHAPE]  = { "SHAPE", "minimap_shape", 2, v_shape, l_shape, 1, apply_nothing },
     /* defaults = the maintainer's own settings (2026-11-27): 2.5 % from the left, 97.5 % down */
     [OPT_MINIMAP_X]      = { "POSITION X", "minimap_x", 41, v_pct, l_pct, 1, apply_nothing },
     [OPT_MINIMAP_Y]      = { "POSITION Y", "minimap_y", 41, v_pct, l_pct, 39, apply_nothing },
     [OPT_PAUSE_MAP]      = { "PAUSE MAP", "minimap_pause_map", 2, v_onoff, l_onoff, 1, apply_nothing },
-    [OPT_NAV_ARROWS]     = { "NAVIGATION ARROWS", "minimap_arrows", 3, v_arrows, l_arrows, 1, apply_nothing },
+    /* DARK as before; CLEAR: the game undimmed, no panel; BORDER: a black frame round the lines (maintainer 2026-12-03) */
+    [OPT_PAUSE_BACK]     = { "PAUSE BACKGROUND", "pause_background", 2, v_pback, l_pback, 1, apply_nothing },   /* CLEAR (maintainer 2026-12-03) */
+    [OPT_NAV_ARROWS]     = { "NAVIGATION ARROWS", "minimap_arrows", 5, v_arrows, l_arrows, 3, apply_nothing },   /* ON MINIMAP (maintainer 2026-12-03) */
+    [OPT_ARROW_PLACE]    = { "MINIMAP ARROWS", "minimap_arrow_place", 2, v_aplace, l_aplace, 0, apply_nothing },
+    [OPT_TUTORIAL_ARROWS] = { "TUTORIAL ARROWS", "tutorial_arrows", 2, v_onoff, l_onoff, 1, apply_nothing },   /* issue #14 */
     [OPT_BLIP_MISSIONS]  = { "MISSIONS", "minimap_missions", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_BLIP_PLACES]    = { "CHURCHES + GARAGES", "minimap_places", 2, v_onoff, l_onoff, 1, apply_nothing },
-    /* TOKENS, POWER-UPS, KILL FRENZY, POLICE off by default (maintainer's own settings, 2026-11-27) */
-    [OPT_BLIP_TOKENS]    = { "TOKENS", "minimap_tokens", 2, v_onoff, l_onoff, 0, apply_nothing },
-    [OPT_BLIP_WEAPONS]   = { "WEAPONS", "minimap_weapons", 2, v_onoff, l_onoff, 0, apply_nothing },
-    [OPT_BLIP_BONUSES]   = { "POWER-UPS", "minimap_powerups", 2, v_onoff, l_onoff, 0, apply_nothing },
-    [OPT_BLIP_FRENZY]    = { "KILL FRENZY", "minimap_frenzy", 2, v_onoff, l_onoff, 0, apply_nothing },
-    [OPT_BLIP_POLICE]    = { "POLICE", "minimap_police", 2, v_onoff, l_onoff, 0, apply_nothing },
+    /* all symbols on by default (maintainer 2026-12-03: "players can switch them off if they like") */
+    [OPT_BLIP_TOKENS]    = { "TOKENS", "minimap_tokens", 2, v_onoff, l_onoff, 1, apply_nothing },
+    [OPT_BLIP_WEAPONS]   = { "WEAPONS", "minimap_weapons", 2, v_onoff, l_onoff, 1, apply_nothing },
+    [OPT_BLIP_BONUSES]   = { "POWER-UPS", "minimap_powerups", 2, v_onoff, l_onoff, 1, apply_nothing },
+    [OPT_BLIP_FRENZY]    = { "KILL FRENZY", "minimap_frenzy", 2, v_onoff, l_onoff, 1, apply_nothing },
+    [OPT_BLIP_POLICE]    = { "POLICE", "minimap_police", 2, v_onoff, l_onoff, 1, apply_nothing },
     /* ENHANCEMENTS (maintainer 2026-11-27): off by default - the original picture */
     [OPT_DAY_NIGHT]      = { "CYCLE", "day_night", 2, v_onoff, l_onoff, 0, apply_nothing },   /* DAY / NIGHT page */
     [OPT_DAY_PRESET]     = { "PRESET", "day_preset", 4, v_dpreset, l_dpreset, 0, apply_day_preset },
@@ -305,6 +341,7 @@ static const optdef g_def[OPT_COUNT] = {
     /* defaults = the maintainer's own place (2026-11-28): 52.5 % across, 10 % down */
     [OPT_SPRINT_BAR_X]   = { "POSITION X", "sprint_bar_x", 41, v_pct, l_pct, 21, apply_nothing },
     [OPT_SPRINT_BAR_Y]   = { "POSITION Y", "sprint_bar_y", 41, v_pct, l_pct, 4, apply_nothing },
+    [OPT_LIGHTING]       = { "LIGHTING", "lighting", 2, v_lighting, l_lighting, 1, apply_nothing },   /* ENHANCED by default (maintainer 2026-12-03) */
 };
 
 static int find_choice(int id, const char *v)

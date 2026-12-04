@@ -12,6 +12,7 @@
  */
 #include "gta2_radar.h"
 #include "gta2_radar_map.h"
+#include "gta2_menu.h"
 #include "gta2_options.h"
 #include "gta2_state.h"
 #include "render/gta2_render.h"
@@ -67,8 +68,8 @@ static int picture_ready(void)
         return 1;
     snprintf(g_built_gmp, sizeof g_built_gmp, "%s", g_gmp);
     snprintf(g_built_sty, sizeof g_built_sty, "%s", g_sty);
-    if (g_tex) {
-        wr_vk_texture_destroy(g_tex);
+    if (g_tex) {   /* under a renderer mod the mod's handle: freed through it */
+        gbh_port_atlas_free(g_tex);
         g_tex = NULL;
     }
     char hg[1200], hs[1200];
@@ -93,17 +94,28 @@ static int picture_ready(void)
 typedef struct {
     float x, y, s;          /* the square on the game screen */
     float cx, cy, r;        /* the view: centre (blocks) and half width (blocks) */
+    int round;              /* SHAPE ROUND: a disc of diameter s in the square (maintainer 2026-12-03) */
 } view;
 
 static int to_screen(const view *v, float bx, float by, float *sx, float *sy)
 {
     *sx = v->x + (bx - (v->cx - v->r)) / (2 * v->r) * v->s;
     *sy = v->y + (by - (v->cy - v->r)) / (2 * v->r) * v->s;
+    if (v->round) {
+        float dx = *sx - (v->x + v->s / 2), dy = *sy - (v->y + v->s / 2);
+        return dx * dx + dy * dy <= v->s * v->s / 4;
+    }
     return *sx >= v->x && *sx <= v->x + v->s && *sy >= v->y && *sy <= v->y + v->s;
 }
 
 static void draw_map(const view *v)
 {
+    if (v->round) {   /* ROUND: a black disc, the map's disc on it */
+        float c = v->s / 2;
+        gbh_port_atlas_disc(NULL, v->x + c, v->y + c, c, 0, 0, 0, 0xFF000000u);
+        gbh_port_atlas_disc(g_tex, v->x + c, v->y + c, c, v->cx / MAP_N, v->cy / MAP_N, v->r / MAP_N, 0xFFFFFFFFu);
+        return;
+    }
     gbh_port_rect(v->x, v->y, v->s, v->s, 0xFF000000u);
     float b0x = fmaxf(v->cx - v->r, 0), b1x = fminf(v->cx + v->r, MAP_N);
     float b0y = fmaxf(v->cy - v->r, 0), b1y = fminf(v->cy + v->r, MAP_N);
@@ -120,6 +132,15 @@ static void draw_frame(const view *v)
 {
     float t = fmaxf(1.0f, v->s / 90.0f);
     uint32_t c = 0xE0101010u;
+    if (v->round) {   /* a ring: small rects along the circle */
+        float cx = v->x + v->s / 2, cy = v->y + v->s / 2, rr = v->s / 2 + t / 2;
+        int n = (int)(v->s * 1.6f) + 32;
+        for (int i = 0; i < n; i++) {
+            float a = (float)i * 6.2831853f / (float)n;
+            gbh_port_rect(cx + cosf(a) * rr - t / 2 - 0.5f, cy + sinf(a) * rr - t / 2 - 0.5f, t + 1, t + 1, c);
+        }
+        return;
+    }
     gbh_port_rect(v->x - t, v->y - t, v->s + 2 * t, t, c);
     gbh_port_rect(v->x - t, v->y + v->s, v->s + 2 * t, t, c);
     gbh_port_rect(v->x - t, v->y, t, v->s, c);
@@ -245,16 +266,76 @@ static int car_wrecked(uint32_t c)
     return (int16_t)wr_rd16(c + 0x74) >= 0x7D00 || st == 5 || st == 6;
 }
 
-typedef struct { float x, y, z; int shape; uint32_t colour; int keep_on_edge; float size; } blip;
+typedef struct { float x, y, z; int shape; uint32_t colour; int keep_on_edge; float size; int frame; } blip;
 #define MAX_BLIPS 512
 static blip g_blips[MAX_BLIPS];
 static int g_nblips;
 
+/* POLICE: the HUD's wanted head (user sprite 14, the cop with the helmet; maintainer 2026-12-03) */
+#define SYM_COP_HEAD (14 | 0x20000)
+
 static void add_blip(float x, float y, float z, int shape, uint32_t colour, int edge, float size)
 {
     if (g_nblips < MAX_BLIPS)
-        g_blips[g_nblips++] = (blip){ x, y, z, shape, colour, edge, size };
+        g_blips[g_nblips++] = (blip){ x, y, z, shape, colour, edge, size, -1 };
 }
+
+/* OFFICIAL SYMBOLS (maintainer 2026-12-03: the game's own in place of ours, on the map and the minimap): an object
+ * model's own sprite (a code object frame, as the game's pause list takes it: sub_004C6E30 = the model's info
+ * [[0x665B40] + 0x87F4 + 4 * model], its frame at +0x1E); -1 if there is none */
+static int model_frame(int m)
+{
+    uint32_t om = wr_rd32(0x00665B40u);
+    if (!om || m < 0 || m >= 1024 || !wr_mem_valid(om + 0x87F4u + 4u * (uint32_t)m, 4))
+        return -1;
+    uint32_t info = wr_rd32(om + 0x87F4u + 4u * (uint32_t)m);
+    if (!info || !wr_mem_valid(info + 0x1E, 2))
+        return -1;
+    int f = wr_rd16(info + 0x1E);
+    return f < 2048 ? f : -1;
+}
+
+static void add_blip_obj(float x, float y, float z, int shape, uint32_t colour, float size, int model)
+{
+    add_blip(x, y, z, shape, colour, 0, size);
+    if (g_nblips)
+        g_blips[g_nblips - 1].frame = model_frame(model);
+}
+
+/* NAVIGATION ARROWS (maintainer 2026-12-03): AT PLAYER / NEAR TARGET = the game's own around the player, ON MINIMAP =
+ * on the minimap's rim instead (the default; with the MINIMAP off at the player), BOTH, OFF = none anywhere */
+enum { NAV_OFF, NAV_PLAYER, NAV_NEAR, NAV_MAP, NAV_BOTH };
+static int nav_on_map(void)
+{
+    int m = opt_get(OPT_NAV_ARROWS);
+    return (m == NAV_MAP || m == NAV_BOTH) && opt_get(OPT_MINIMAP);
+}
+
+/* a gang arrow's colour as the game draws it (user sprites 1194..1196, capture 2026-12-02: Loonies green, Yakuza
+ * blue-violet, Zaibatsu light grey); the gang's name is at gang+2 (logged 2026-12-03). The later districts' gangs
+ * from their usual colours (not checked against the sprites yet). */
+static uint32_t gang_colour(uint32_t g)
+{
+    char n[16] = { 0 };
+    for (int k = 0; k < 15 && wr_mem_valid(g + 2u + (uint32_t)k, 1); k++)
+        n[k] = (char)wr_rd8(g + 2u + (uint32_t)k);
+    if (strstr(n, "loonie")) return RGB(90, 220, 90);
+    if (strstr(n, "yakuza")) return RGB(140, 140, 255);
+    if (strstr(n, "zaibatsu")) return RGB(225, 225, 225);
+    if (strstr(n, "redneck")) return RGB(225, 140, 60);
+    if (strstr(n, "russian")) return RGB(235, 60, 60);
+    if (strstr(n, "krishna")) return RGB(255, 165, 40);
+    if (strstr(n, "srs") || strstr(n, "scien")) return RGB(240, 240, 110);
+    return C_MISSION;
+}
+
+/* issue #14: the first district's arrows to each gang's first phone (a gang arrow of the script colour 4 at a kept
+ * coordinate - the phone being answered, docs/re/minimap.md 2.1; logged 2026-12-03: three, one per gang) */
+static int arrow_hidden_tutorial(uint32_t a)
+{
+    return !opt_get(OPT_TUTORIAL_ARROWS) && wr_rd32(a + 0x28) && wr_rd32(a + 0x20) == 4;
+}
+
 
 /* churches: the level script's command 0x1B6 (trigger rect centre at cmd+0x0C / +0x10), read once per script */
 static float g_church[16][2];
@@ -408,8 +489,12 @@ static void collect_blips(float pz)
                 if (dup)
                     continue;
             }
-            add_blip(q14(wr_rd32(spr + 0x14)), q14(wr_rd32(spr + 0x18)), q14(wr_rd32(spr + 0x1C)), shape, col, 0,
-                     size);
+            if (m == M_GARAGE || m == M_CRANE || m == M_CRUSHER)   /* triggers: no picture of their own */
+                add_blip(q14(wr_rd32(spr + 0x14)), q14(wr_rd32(spr + 0x18)), q14(wr_rd32(spr + 0x1C)), shape, col, 0,
+                         size);
+            else   /* phones, tokens, weapons, power-ups, frenzies: the game's own picture of it */
+                add_blip_obj(q14(wr_rd32(spr + 0x14)), q14(wr_rd32(spr + 0x18)), q14(wr_rd32(spr + 0x1C)), shape,
+                             col, size, m);
         }
     }
     /* churches */
@@ -423,7 +508,7 @@ static void collect_blips(float pz)
         for (int i = 0; i < g_nkf_car; i++) {
             float x, y, z;
             if (kf_car_place(g_kf_entry[i], &x, &y, &z))
-                add_blip(x, y, z, SH_X, C_FRENZY, 0, 1.0f);
+                add_blip_obj(x, y, z, SH_X, C_FRENZY, 1.0f, g_kf_model);
         }
     /* POLICE (maintainer 2026-11-27: patrol cars and SWAT vans): the active car list (docs/re/minimap.md 9) -
      * cop car 12, SWAT van 52, special agent car 84 (the game's own police test sub_0041F6E0); the army
@@ -438,29 +523,150 @@ static void collect_blips(float pz)
             uint32_t m = wr_rd32(c + 0x84);
             if ((m != 12 && m != 52 && m != 84) || car_wrecked(c))
                 continue;
+            uint32_t me = gta2_player_ped();
+            if (me && wr_mem_valid(me, 0x170) && wr_rd32(me + 0x16C) == c)
+                continue;   /* the player's own (a stolen cop car): the arrow is there (maintainer 2026-12-03) */
             uint32_t spr = wr_rd32(c + 0x50);
             if (!spr || !wr_mem_valid(spr, 0x20))
                 continue;
             add_blip(q14(wr_rd32(spr + 0x14)), q14(wr_rd32(spr + 0x18)), q14(wr_rd32(spr + 0x1C)), SH_CIRCLE,
                      C_POLICE, 0, wr_rd32(c + 0x54) ? 0.85f : 0.55f);
+            g_blips[g_nblips - 1].frame = SYM_COP_HEAD;
         }
     }
     /* mission targets: the game's own script arrows (gang arrows point at the phones drawn above) */
     uint32_t hud = wr_rd32(HUD_PTR);
-    if (missions && hud && wr_mem_valid(hud + ARROW_MGR, ARROW_N_GAME * ARROW_SIZE))
+    /* NAVIGATION ARROWS ON MINIMAP: every arrow the game shows - outside the map as an arrow on its rim (draw_blips);
+     * gang phone arrows only there (in the map the phones are drawn above) */
+    int on_map = nav_on_map(), nav = opt_get(OPT_NAV_ARROWS) != NAV_OFF;
+    if ((missions || on_map) && nav && hud && wr_mem_valid(hud + ARROW_MGR, ARROW_N_GAME * ARROW_SIZE))
         for (int i = 0; i < ARROW_N_GAME; i++) {
             uint32_t a = hud + ARROW_MGR + (uint32_t)i * ARROW_SIZE;
-            if (!wr_rd8(a + 0x2E) || !wr_rd8(a + 0x2D) || wr_rd32(a + 0x28))
+            if (!wr_rd8(a + 0x2E) || !wr_rd8(a + 0x2D) || arrow_hidden_tutorial(a))
+                continue;
+            uint32_t col = wr_rd32(a + 0x20), gang = wr_rd32(a + 0x28);
+            int phone = gang && col >= 1 && col <= 3;
+            if (phone && !on_map)
                 continue;
             uint32_t t = wr_rd32(a + 0x78);
             if (!t || !wr_mem_valid(t, 0x24) || !wr_rd32(t + 0x10))
                 continue;
-            add_blip(q14(wr_rd32(t + 0x14)), q14(wr_rd32(t + 0x18)), q14(wr_rd32(t + 0x1C)), SH_CIRCLE, C_MISSION,
-                     1, 1.35f);
+            uint32_t c = gang ? gang_colour(gang) : C_MISSION;   /* a gang's arrow in its colour, as the game's */
+            if (col == 5 && (wr_time_ms() / 300u) % 2u)
+                c = 0xFFFFFFFFu;   /* flashing */
+            add_blip(q14(wr_rd32(t + 0x14)), q14(wr_rd32(t + 0x18)), q14(wr_rd32(t + 0x1C)), SH_CIRCLE, c,
+                     phone ? 2 : 1, 1.35f);
         }
 }
 
-static void draw_blips(const view *v, float pz)
+static int arrow_ready(void);
+static wr_vk_texture *g_arrow;
+#define ARROW_N  64      /* turns: 8 x 8 in a 384 x 384 texture */
+/* the minimap as drawn this frame (gta2_radar_draw): the game's own arrows go to its rim (gta2_radar_arrows_hide) */
+static view g_mm;
+static uint64_t g_mm_frame = ~0ull;
+/* the game's arrow on the HUD (480 lines high; measured 2026-12-03 at the default camera): about 15 long along its
+ * direction, 7 wide; its edge RIM_GAP pixels inside the map (maintainer) */
+#define ARROW_LONG 27.0f   /* (2026-12-03: 24 touched the rim, 30 too far in: half way) */
+#define ARROW_WIDE 10.0f
+#define RIM_GAP 3.0f
+
+/* a target outside the minimap: the place for its arrow, on the line from the map's middle towards the target, the
+ * arrow (turned that way) RIM_GAP pixels inside the rim; 0 = the target is on the map */
+static int rim_point(const view *v, float tx, float ty, float *sx, float *sy)
+{
+    float dx = tx - v->cx, dy = ty - v->cy, m = fmaxf(fabsf(dx), fabsf(dy));
+    if ((v->round ? sqrtf(dx * dx + dy * dy) : m) < v->r || !g_gfx.h)
+        return 0;
+    float l = sqrtf(dx * dx + dy * dy), ux = dx / l, uy = dy / l, px = (float)g_gfx.h / 480.0f;
+    if (v->round) {   /* ROUND: on the circle, the arrow's length inside it - it glides along as the direction turns */
+        if (l < v->r)
+            return 0;
+        float t = v->s / 2 - 0.5f * px * ARROW_LONG - RIM_GAP;
+        if (opt_get(OPT_ARROW_PLACE) == 1) {
+            float f = (l - v->r) / (3.0f * v->r);
+            f = f < 0 ? 0 : f > 1 ? 1 : f;
+            t *= 0.45f + 0.55f * f;
+        }
+        *sx = v->x + v->s / 2 + ux * t;
+        *sy = v->y + v->s / 2 + uy * t;
+        return 1;
+    }
+    /* the turned arrow's half size across x and y, in pixels */
+    float ex = 0.5f * px * hypotf(ux * ARROW_LONG, uy * ARROW_WIDE);   /* an arrowhead, not a box: rounder */
+    float ey = 0.5f * px * hypotf(uy * ARROW_LONG, ux * ARROW_WIDE);
+    float hx = v->s / 2 - ex - RIM_GAP, hy = v->s / 2 - ey - RIM_GAP;
+    float t = fminf(fabsf(ux) > 1e-4f ? hx / fabsf(ux) : 1e9f, fabsf(uy) > 1e-4f ? hy / fabsf(uy) : 1e9f);
+    if (opt_get(OPT_ARROW_PLACE) == 1) {
+        /* BY DISTANCE (maintainer 2026-12-03, to try): a near target's arrow further in (from 45 % of the way out
+         * just outside the map), a far one's at the rim (4 x the map's reach and more) - it slides as you get near */
+        float f = (m - v->r) / (3.0f * v->r);
+        f = f < 0 ? 0 : f > 1 ? 1 : f;
+        t *= 0.45f + 0.55f * f;
+    }
+    *sx = v->x + v->s / 2 + ux * t;
+    *sy = v->y + v->s / 2 + uy * t;
+    return 1;
+}
+
+/* the official symbols: the code object frames met so far, drawn from the level's .sty into an atlas of our own
+ * (8 x 8 cells) - not through the game's HUD sprite list, which hundreds of map symbols ran over (crash 2026-12-03) */
+#define SYM_CELL 32
+#define SYM_MAX 64
+static wr_vk_texture *g_sym;
+static int g_sym_frame[SYM_MAX], g_nsym, g_sym_dirty;
+static char g_sym_sty[256];
+
+static int sym_cell(int frame)
+{
+    if (strcmp(g_sym_sty, g_sty)) {   /* a new level: its own style */
+        snprintf(g_sym_sty, sizeof g_sym_sty, "%s", g_sty);
+        g_nsym = 0;
+        g_sym_dirty = 1;
+    }
+    for (int i = 0; i < g_nsym; i++)
+        if (g_sym_frame[i] == frame)
+            return i;
+    if (g_nsym >= SYM_MAX)
+        return -1;
+    g_sym_frame[g_nsym] = frame;
+    g_sym_dirty = 1;
+    return g_nsym++;
+}
+
+static int sym_ready(void)
+{
+    if (!g_sym_dirty)
+        return g_sym != NULL;
+    g_sym_dirty = 0;
+    char hs[1200];
+    if (!g_sty[0] || !wr_path_resolve_read(g_sty, hs, sizeof hs))
+        return 0;
+    int fr[SYM_MAX];
+    for (int i = 0; i < SYM_MAX; i++)
+        fr[i] = i < g_nsym ? g_sym_frame[i] : -1;
+    uint32_t *img = gta2_radar_build_sprites(hs, fr, SYM_MAX, SYM_CELL);
+    if (!img)
+        return 0;
+    if (g_sym)
+        gbh_port_atlas_free(g_sym);
+    g_sym = gbh_port_atlas_create(img, 8 * SYM_CELL, 8 * SYM_CELL);
+    free(img);
+    return g_sym != NULL;
+}
+
+/* an object's own picture centred at (sx, sy), d pixels across; 0 if it has none */
+static int draw_official(int frame, float sx, float sy, float d)
+{
+    int k = frame >= 0 ? sym_cell(frame) : -1;
+    if (k < 0 || !sym_ready())
+        return 0;
+    float u0 = (float)(k % 8) / 8.0f, v0 = (float)(k / 8) / 8.0f;
+    gbh_port_atlas_quad(g_sym, sx - d / 2, sy - d / 2, d, d, u0, v0, u0 + 0.125f, v0 + 0.125f, 0xFFFFFFFFu, 0);
+    return 1;
+}
+
+static void draw_blips(X86Ctx *ctx, const view *v, float pz)
 {
     if (!g_nblips || !shapes_ready())
         return;
@@ -469,19 +675,32 @@ static void draw_blips(const view *v, float pz)
     for (int pass = 0; pass < 2; pass++)   /* pickups first, mission targets on top */
         for (int i = 0; i < g_nblips; i++) {
             const blip *b = &g_blips[i];
-            if (b->keep_on_edge != pass)
+            if ((b->keep_on_edge != 0) != pass)
                 continue;
             float sx, sy;
             int in = to_screen(v, b->x, b->y, &sx, &sy);
             float d = base * b->size;
+            if (in && b->keep_on_edge == 2)
+                continue;   /* only on the rim (a gang phone arrow: the phone itself is drawn) */
+            if (!in && b->keep_on_edge == 1 && nav_on_map() && v == &g_mm)
+                continue;   /* outside the minimap: the game's own arrow on its rim (gta2_radar_arrows_hide) */
             if (!in) {
                 if (!b->keep_on_edge)
                     continue;
                 /* outside: on the rim, towards it */
                 float h = d / 2;
-                sx = fminf(fmaxf(sx, v->x + h), v->x + v->s - h);
-                sy = fminf(fmaxf(sy, v->y + h), v->y + v->s - h);
+                if (v->round) {
+                    float cx = v->x + v->s / 2, cy = v->y + v->s / 2, dx = sx - cx, dy = sy - cy;
+                    float l = sqrtf(dx * dx + dy * dy), k = l > 1e-3f ? (v->s / 2 - h) / l : 0;
+                    sx = cx + dx * k;
+                    sy = cy + dy * k;
+                } else {
+                    sx = fminf(fmaxf(sx, v->x + h), v->x + v->s - h);
+                    sy = fminf(fmaxf(sy, v->y + h), v->y + v->s - h);
+                }
             }
+            if (b->frame >= 0 && draw_official(b->frame, sx, sy, d * 1.6f))   /* the game's own picture */
+                continue;
             int shape = b->shape;
             if (b->keep_on_edge) {   /* height: above / below the player by more than one floor */
                 if (b->z > pz + 1.2f)
@@ -498,16 +717,72 @@ static void draw_blips(const view *v, float pz)
 
 #define NEAR_BLOCKS 14.0f   /* NEAR TARGET: an arrow shows within about two screens of its target */
 
+/* ON MINIMAP (maintainer 2026-12-03: the game's own arrows - their see-through texture and colours): each arrow the game
+ * shows is moved for this draw to the minimap's rim, on the line from the map's middle (the player) towards its target;
+ * the game's angle already points that way. A target inside the minimap: no arrow (its circle is on the map). The
+ * HUD's places are Q14 on a 480 lines high screen (docs/re/widescreen.md), the minimap in pixels. */
+static uint32_t g_moved, g_moved_xy[32][2];
+static uint32_t arrows_to_rim(uint32_t mgr)
+{
+    if (g_mm_frame != g_gfx.frames || !g_gfx.h || !wr_mem_valid(mgr, ARROW_N_GAME * ARROW_SIZE))
+        return 0xFFFFFFFFu;   /* no minimap this frame (a subtitle over it): none */
+    float k = 480.0f / (float)g_gfx.h;   /* pixels -> HUD units */
+    const view *v = &g_mm;
+    uint32_t hidden = 0;
+    for (int i = 0; i < ARROW_N_GAME; i++) {
+        uint32_t a = mgr + (uint32_t)i * ARROW_SIZE, t = wr_rd32(a + 0x78);
+        if (!wr_rd8(a + 0x2D))
+            continue;
+        if (arrow_hidden_tutorial(a) || !t || !wr_mem_valid(t, 0x24)) {
+            wr_wr8(a + 0x2D, 0);
+            hidden |= 1u << i;
+            continue;
+        }
+        float sx, sy;
+        if (!rim_point(v, q14(wr_rd32(t + 0x14)), q14(wr_rd32(t + 0x18)), &sx, &sy)) {   /* on the map */
+            wr_wr8(a + 0x2D, 0);
+            hidden |= 1u << i;
+            continue;
+        }
+        g_moved_xy[i][0] = wr_rd32(a);
+        g_moved_xy[i][1] = wr_rd32(a + 4);
+        g_moved |= 1u << i;
+        wr_wr32(a, (uint32_t)(int32_t)lroundf(sx * k * 16384.0f));
+        wr_wr32(a + 4, (uint32_t)(int32_t)lroundf(sy * k * 16384.0f));
+    }
+    return hidden;
+}
+
+/* BOTH: after the draw at the player, the arrows to the rim for a second one (0xFFFFFFFF = none) */
+uint32_t gta2_radar_arrows_rim(uint32_t mgr)
+{
+    return opt_get(OPT_NAV_ARROWS) == NAV_BOTH && opt_get(OPT_MINIMAP) ? arrows_to_rim(mgr) : 0xFFFFFFFFu;
+}
+
 uint32_t gta2_radar_arrows_hide(uint32_t mgr)
 {
     int mode = opt_get(OPT_NAV_ARROWS);
-    if (mode == 0)
+    if (mode == NAV_MAP && !opt_get(OPT_MINIMAP))
+        mode = NAV_PLAYER;
+    if (mode == NAV_OFF)
         return 0xFFFFFFFFu;
-    if (mode == 1)
+    if (mode == NAV_MAP)
+        return arrows_to_rim(mgr);
+    if (!wr_mem_valid(mgr, ARROW_N_GAME * ARROW_SIZE))
         return 0;
-    uint32_t ped = gta2_player_ped(), hidden = 0;
-    if (!ped || !wr_mem_valid(ped, 0x1B8) || !wr_mem_valid(mgr, ARROW_N_GAME * ARROW_SIZE))
-        return 0;
+    uint32_t hidden = 0;
+    for (int i = 0; i < ARROW_N_GAME; i++) {
+        uint32_t a = mgr + (uint32_t)i * ARROW_SIZE;
+        if (wr_rd8(a + 0x2D) && arrow_hidden_tutorial(a)) {
+            wr_wr8(a + 0x2D, 0);
+            hidden |= 1u << i;
+        }
+    }
+    if (mode != NAV_NEAR)
+        return hidden;
+    uint32_t ped = gta2_player_ped();
+    if (!ped || !wr_mem_valid(ped, 0x1B8))
+        return hidden;
     float px = q14(wr_rd32(ped + 0x1AC)), py = q14(wr_rd32(ped + 0x1B0));
     uint32_t car = wr_rd32(ped + 0x16C);
     if (car && wr_mem_valid(car, 0x54)) {
@@ -530,8 +805,34 @@ uint32_t gta2_radar_arrows_hide(uint32_t mgr)
     return hidden;
 }
 
+/* arrows moved to the minimap's rim this draw: drawn twice (maintainer 2026-12-03: the game's see-through grey Zaibatsu
+ * arrow was hardly seen on the map) */
+int gta2_radar_arrows_on_rim(void) { return g_moved != 0; }
+
+/* the moved arrows shifted by (dx, dy) pixels (their outline, drawn shifted in black; 0, 0 = back) */
+void gta2_radar_arrows_shift(uint32_t mgr, float dx, float dy)
+{
+    static float sx, sy;
+    int32_t ox = (int32_t)lroundf((dx - sx) * 480.0f / (float)g_gfx.h * 16384.0f);
+    int32_t oy = (int32_t)lroundf((dy - sy) * 480.0f / (float)g_gfx.h * 16384.0f);
+    sx = dx;
+    sy = dy;
+    for (int i = 0; i < ARROW_N_GAME; i++)
+        if (g_moved & (1u << i)) {
+            uint32_t a = mgr + (uint32_t)i * ARROW_SIZE;
+            wr_wr32(a, wr_rd32(a) + (uint32_t)ox);
+            wr_wr32(a + 4, wr_rd32(a + 4) + (uint32_t)oy);
+        }
+}
+
 void gta2_radar_arrows_restore(uint32_t mgr, uint32_t hidden)
 {
+    for (int i = 0; i < ARROW_N_GAME; i++)
+        if (g_moved & (1u << i)) {
+            wr_wr32(mgr + (uint32_t)i * ARROW_SIZE, g_moved_xy[i][0]);
+            wr_wr32(mgr + (uint32_t)i * ARROW_SIZE + 4, g_moved_xy[i][1]);
+        }
+    g_moved = 0;
     for (int i = 0; i < ARROW_N_GAME; i++)
         if (hidden & (1u << i))
             wr_wr8(mgr + (uint32_t)i * ARROW_SIZE + 0x2D, 1);
@@ -540,9 +841,7 @@ void gta2_radar_arrows_restore(uint32_t mgr, uint32_t hidden)
 /* ---- the player's arrow: drawn here once, ARROW_N turns side by side in one texture ----------- */
 
 #define ARROW_PX 48      /* one turn's square */
-#define ARROW_N  64      /* turns: 8 x 8 in a 384 x 384 texture */
 #define ARROW_SS 4       /* supersampling per axis */
-static wr_vk_texture *g_arrow;
 
 static int in_tri(float x, float y, const float *t)   /* t: 3 points */
 {
@@ -661,23 +960,24 @@ static uint32_t player_place(float *px, float *py, float *pz)
 
 /* ---- PAUSE MAP legend --------------------------------------------------------------------------- */
 
-typedef struct { const char *label; int opt; int shape; uint32_t colour; } legend_item;
+/* model: the object whose own picture stands for the kind (OFFICIAL SYMBOLS), -1 none, -2 the frenzy's model */
+typedef struct { const char *label; int opt; int shape; uint32_t colour; int model; } legend_item;
 #define SH_PLAYER (-1)
 static const legend_item g_legend[] = {
-    { "YOU", -1, SH_PLAYER, 0xFFFFFFFFu },
-    { "MISSION", OPT_BLIP_MISSIONS, SH_CIRCLE, C_MISSION },
-    { "GANG PHONE", OPT_BLIP_MISSIONS, SH_RING, C_YELLOW },
-    { "CHURCH", OPT_BLIP_PLACES, SH_CROSS, C_CHURCH },
-    { "GARAGE", OPT_BLIP_PLACES, SH_SQUARE, C_SPRAY },
-    { "CRANE", OPT_BLIP_PLACES, SH_SQUARE, C_CRANE },
-    { "TOKEN", OPT_BLIP_TOKENS, SH_DIAMOND, C_TOKEN },
-    { "WEAPON", OPT_BLIP_WEAPONS, SH_SQUARE, C_WEAPON },
-    { "POWER-UP", OPT_BLIP_BONUSES, SH_CIRCLE, C_POWERUP },
-    { "KILL FRENZY", OPT_BLIP_FRENZY, SH_X, C_FRENZY },
-    { "POLICE", OPT_BLIP_POLICE, SH_CIRCLE, C_POLICE },
+    { "YOU", -1, SH_PLAYER, 0xFFFFFFFFu, -1 },
+    { "MISSION", OPT_BLIP_MISSIONS, SH_CIRCLE, C_MISSION, -1 },
+    { "GANG PHONE", OPT_BLIP_MISSIONS, SH_RING, C_YELLOW, M_PHONE_RED0 },
+    { "CHURCH", OPT_BLIP_PLACES, SH_CROSS, C_CHURCH, -1 },
+    { "GARAGE", OPT_BLIP_PLACES, SH_SQUARE, C_SPRAY, -1 },
+    { "CRANE", OPT_BLIP_PLACES, SH_SQUARE, C_CRANE, -1 },
+    { "TOKEN", OPT_BLIP_TOKENS, SH_DIAMOND, C_TOKEN, M_TOKEN },
+    { "WEAPON", OPT_BLIP_WEAPONS, SH_SQUARE, C_WEAPON, M_WEAPON0 },
+    { "POWER-UP", OPT_BLIP_BONUSES, SH_CIRCLE, C_POWERUP, M_POWERUP0 },
+    { "KILL FRENZY", OPT_BLIP_FRENZY, SH_X, C_FRENZY, -2 },
+    { "POLICE", OPT_BLIP_POLICE, SH_CIRCLE, C_POLICE, -3 },
 };
 
-const char *gta2_radar_legend(int n, float x, float y, float d)
+const char *gta2_radar_legend(X86Ctx *ctx, int n, float x, float y, float d)
 {
     for (size_t i = 0; i < sizeof g_legend / sizeof g_legend[0]; i++) {
         const legend_item *it = &g_legend[i];
@@ -685,6 +985,12 @@ const char *gta2_radar_legend(int n, float x, float y, float d)
             continue;
         if (n-- > 0)
             continue;
+        int f = it->model == -2 ? model_frame(g_kf_model) : it->model == -3 ? SYM_COP_HEAD
+                : it->model >= 0 ? model_frame(it->model) : -1;
+        if (f >= 0 && it->model == M_WEAPON0)
+            f |= 0x10000;   /* the weapon lies (maintainer 2026-12-03) */
+        if (f >= 0 && draw_official(f, x, y, d * 1.6f))
+            return it->label;
         if (it->shape == SH_PLAYER) {
             if (arrow_ready())
                 gbh_port_atlas_quad(g_arrow, x - d * 0.75f, y - d * 0.75f, d * 1.5f, d * 1.5f, 0, 0, 0.125f, 0.125f,
@@ -699,7 +1005,7 @@ const char *gta2_radar_legend(int n, float x, float y, float d)
 }
 
 /* PAUSE MAP: the whole district in the square (x, y, s) of the game screen; 0 if there is none */
-int gta2_radar_draw_full(float x, float y, float s)
+int gta2_radar_draw_full(X86Ctx *ctx, float x, float y, float s)
 {
     float px, py, pz;
     uint32_t ped = player_place(&px, &py, &pz);
@@ -708,7 +1014,7 @@ int gta2_radar_draw_full(float x, float y, float s)
     view v = { x, y, s, MAP_N / 2.0f, MAP_N / 2.0f, MAP_N / 2.0f };
     collect_blips(pz);
     draw_map(&v);
-    draw_blips(&v, pz);
+    draw_blips(ctx, &v, pz);
     float keep = v.s;   /* the arrow and blips as big as on a LARGE minimap */
     v.s = fminf(keep, (float)g_gfx.h * 0.36f);
     float sx, sy;
@@ -751,10 +1057,13 @@ void gta2_radar_draw(X86Ctx *ctx)
         return;
     v.cx = px;
     v.cy = py;
+    v.round = opt_get(OPT_MINIMAP_SHAPE) == 1;
     v.r = half[opt_get(OPT_MINIMAP_ZOOM)];
+    g_mm = v;
+    g_mm_frame = g_gfx.frames;
     collect_blips(pz);
-    draw_map(&v);
-    draw_blips(&v, pz);
-    draw_player(&v, px, py, player_angle(ped));
-    draw_frame(&v);
+    draw_map(&g_mm);
+    draw_blips(ctx, &g_mm, pz);
+    draw_player(&g_mm, px, py, player_angle(ped));
+    draw_frame(&g_mm);
 }

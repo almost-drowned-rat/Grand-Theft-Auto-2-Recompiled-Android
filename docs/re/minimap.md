@@ -153,6 +153,24 @@ A dead target is cleared (type 0) [V 0x004C7DD9].
   `sub_00476EA0` → `sub_004CA910` (phone model → colour, gang = `sub_00465350(map, x, y)`, error
   "Placing gang phone when no gang", up to 2 phones per gang+colour in one arrow).
 
+### 2.2b The port's options (2026-12-03)
+
+* **NAVIGATION ARROWS** `minimap_arrows`: OFF / AT PLAYER / NEAR TARGET / **ON MINIMAP** (default) / BOTH.
+  ON MINIMAP keeps the game's own arrows (their texture, transparency and colour) but moves each one for the
+  draw (`sub_004C84C0` wrapper) to the minimap's rim, the turned arrow (about 24 x 10 HUD units at the default camera, an ellipse) 2 pixels inside, a soft outline (its shape in 30 % black shifted 1 pixel four ways, gbh_force_colour), the arrows three times over it, on the line from the map's middle to
+  its target (+0x00/+0x04 = Q14 on the 480 lines high HUD; the game's angle +0x08 already points that way;
+  logged 2026-12-03) (the see-through grey Zaibatsu arrow). A target inside the minimap:
+  no arrow, a circle on the map. Placed from the minimap as drawn in the same frame (size, POSITION X / Y).
+  With the MINIMAP off it falls back to AT PLAYER.
+* **SHAPE** `minimap_shape` (MINIMAP page): SQUARE / ROUND (default, maintainer 2026-12-03) - the map as a disc in the square
+  (`gbh_port_atlas_disc`, a 64-piece fan), a ring as frame; blips in the disc only, edge blips and the rim
+  arrows on the circle (the arrow's half length + RIM_GAP inside), so the arrows glide along it as the
+  direction to their target turns.
+* **TUTORIAL ARROWS** `tutorial_arrows` (issue #14): the first district's three arrows to each gang's
+  first phone are gang arrows (+0x28 set) with the script colour 4 and a type-5 target (logged at a new
+  game: arrows 0-2, one per gang, visible; the real gang phone arrows 3-11 colour 1-3, hidden). OFF hides
+  exactly those, at the player and on the minimap.
+
 ### 2.3 Drawing and suppression [V]
 
 `sub_004C84C0(mgr)` (thiscall, plain `ret`, only caller **0x004CA4D8** in the HUD draw): for 17 arrows

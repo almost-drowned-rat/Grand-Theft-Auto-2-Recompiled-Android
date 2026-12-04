@@ -23,6 +23,7 @@
 #include "wr.h"
 #include "gta2_options.h"
 #include "gta2_framerate.h"
+#include "mods/gta2_mods.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -45,7 +46,11 @@ int gta2_fps_target(void)
 {
     static const int r[] = { 30, 60, 120 };
     int v = opt_get(OPT_FRAME_RATE);
-    return r[v >= 0 && v < 3 ? v : 0];
+    int fps = r[v >= 0 && v < 3 ? v : 0];
+    /* a renderer mod may draw fewer (RTX Remix: the game's own 30 ticks; more frames are Remix's frame
+     * generation, an interpolated frame would rebuild its world for nothing) */
+    int cap = gta2_mods_max_fps();
+    return cap > 0 && cap < fps ? cap : fps;
 }
 
 /* The port draws the game (60 / 120, single player, the limiter on). */
