@@ -29,9 +29,18 @@ uint32_t gta2_player_ped(void)
     return p && wr_mem_valid(p, 0x2D0) ? wr_rd32(p + 0x2C4) : 0;
 }
 
+uint32_t gta2_control_ped(void)
+{
+    uint32_t p = gta2_player();
+    if (!p || !wr_mem_valid(p, 0x2D0))
+        return 0;
+    return wr_rd32(p + (wr_rd32(p + 0x68) == 2 ? 0x2C8 : 0x2C4));
+}
+
+/* in a car the player steers (also a remote-controlled one: MODERN's car buttons, analogue steering, the minimap) */
 int gta2_player_driving(void)
 {
-    uint32_t ped = gta2_player_ped();
+    uint32_t ped = gta2_control_ped();
     if (!ped || !wr_mem_valid(ped, 0x280))
         return 0;
     uint32_t car = wr_rd32(ped + 0x16C);
@@ -417,6 +426,18 @@ void gta2_modern_on_foot(uint32_t player, uint32_t ped)
         modern_on_foot_steer(player, ped);
     if (player)
         sprint_step(player);   /* SPRINT: any scheme (gta2_sprint_pressed) */
+    static int tl = -1;   /* GTA2_TWIN_LOG=1 (dev, issue Android #7): every on-foot tick, also in the air */
+    if (tl < 0)
+        tl = getenv("GTA2_TWIN_LOG") != NULL;
+    if (tl && player && ped && wr_mem_valid(ped, 0x280)) {
+        uint32_t obj = wr_rd32(ped + 0x168);
+        wr_log("foot: turn %d walk %d heading %u twin %d scale %.2f sprint %d state %u/%u surf %u pos %.3f,%.3f,%.3f",
+               (int16_t)wr_rd16(player + 8), (int32_t)wr_rd32(player + 0xC),
+               obj && wr_mem_valid(obj + 0x40, 2) ? wr_rd16(obj + 0x40) % 1440 : 0, g_twin_obj ? g_twin_angle : -1,
+               (double)g_feel_scale, g_sprint_left, wr_rd32(ped + 0x278), wr_rd32(ped + 0x27C), wr_rd32(ped + 0x254),
+               (int32_t)wr_rd32(ped + 0x1AC) / 16384.0, (int32_t)wr_rd32(ped + 0x1B0) / 16384.0,
+               (int32_t)wr_rd32(ped + 0x1B4) / 16384.0);
+    }
     static int n;
     if (getenv("WR_MODERN_LOG") && player && ped && n++ % 15 == 0)
         wr_log("modern: walk %d sprint %d pos %d,%d", (int32_t)wr_rd32(player + 0xC), g_sprint_left,
@@ -448,12 +469,45 @@ static void modern_on_foot_steer(uint32_t player, uint32_t ped)
         if (!fobj || !wr_mem_valid(fobj + 0x40, 2))
             return;
         float vx, vy, fsp = gta2_feel_move(sx, sy, mag, g_sprint_left > 0, &vx, &vy);
+        /* WALL SLIDE (issue Android #7, 2026-12-06): walking into a wall the game turns the ped itself, along the wall
+         * (a diagonal house corner: 315 degrees). Snapping it back to the stick on the next tick fought that every
+         * other tick and the ped got through the diagonal wall into the house. Now the game's own turn is kept for a
+         * moment and the ped moves along it, as with CLASSIC. */
+        static uint32_t exp_obj;
+        static int exp_heading = -1, wall_hold;
+        int cur_h = (int)(wr_rd16(fobj + 0x40) % 1440);
+        if (exp_obj == fobj && exp_heading >= 0) {
+            int g = cur_h - exp_heading;
+            if (g >= 720) g -= 1440;
+            if (g < -720) g += 1440;
+            if (g > 48 || g < -48) {
+                wall_hold = 10;   /* ticks (1/3 s) */
+                static int wl;
+                if (wl++ < 20)
+                    wr_log("modern: the game turned the ped by %d (wall slide?) at %.2f,%.2f - held", g,
+                           (int32_t)wr_rd32(ped + 0x1AC) / 16384.0, (int32_t)wr_rd32(ped + 0x1B0) / 16384.0);
+            }
+        }
+        exp_obj = fobj;
+        exp_heading = cur_h;
+        if (wall_hold > 0) {
+            wall_hold--;
+            wr_wr16(player + 8, 0);
+            if (fsp > 0.03f) {
+                g_twin_obj = fobj;
+                g_twin_angle = cur_h;   /* along the wall, the way the game turned it */
+                g_feel_scale = fsp;
+                wr_wr32(player + 0xC, wr_rd32(0x0066B0F8u));
+            }
+            return;
+        }
         if (mag >= gta2_feel_get()->dead_in) {   /* the body turns to face the stick ... */
-            int fd = angle_of(sx, sy) - (int)(wr_rd16(fobj + 0x40) % 1440);
+            int fd = angle_of(sx, sy) - cur_h;
             if (fd >= 720) fd -= 1440;
             if (fd < -720) fd += 1440;
             int fstep = gta2_feel_turn_step(fd, g_sprint_left > 0);
             wr_wr16(player + 8, (uint16_t)(fstep < 0 ? fstep + 1440 : fstep));
+            exp_heading = ((cur_h + fstep) % 1440 + 1440) % 1440;
         }
         if (fsp <= 0.03f) {   /* standing (the slide has run out, or the stick is in the dead zone) */
             if (mag > 0.02f)

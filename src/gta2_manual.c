@@ -852,7 +852,7 @@ static uint32_t car_top_speed(X86Ctx *ctx, uint32_t car)
 extern void sub_004A4C40_gen(RECOMP_PARAMS);
 void sub_004A4C40(RECOMP_PARAMS)   /* the player's car control step (docs/re/gameplay_input_pause.md 3.3) */
 {
-    uint32_t ped = gta2_player_ped();
+    uint32_t ped = gta2_control_ped();
     uint32_t car = ped && wr_mem_valid(ped, 0x170) && gta2_player_driving() ? wr_rd32(ped + 0x16C) : 0;
     gta2_feel_car_top(car, car_top_speed(ctx, car));   /* the analogue gas's target speed */
     gta2_feel_car_pre();   /* ANALOGUE: the trigger pulls become the held forward / back bytes first */
@@ -875,7 +875,7 @@ static int analog_phys(uint32_t phys)
 {
     if (!phys || !gta2_player_driving())
         return 0;
-    uint32_t ped = gta2_player_ped(), car = ped && wr_mem_valid(ped, 0x170) ? wr_rd32(ped + 0x16C) : 0;
+    uint32_t ped = gta2_control_ped(), car = ped && wr_mem_valid(ped, 0x170) ? wr_rd32(ped + 0x16C) : 0;
     return car && wr_mem_valid(car, 0x60) && wr_rd32(car + 0x58) == phys && wr_mem_valid(phys, 0xB0);
 }
 
@@ -1113,6 +1113,18 @@ void sub_0041FC20(RECOMP_PARAMS)   /* (u16 *angle, speed *, out dx *, out dy *) 
             MEM32(sp_tmp) = (uint32_t)(int32_t)((float)(int32_t)MEM32(MEM32(ctx->r_esp + 8)) * f);
             MEM32(ctx->r_esp + 8) = sp_tmp;
         }
+    }
+    static int tlog = -1;   /* GTA2_TWIN_LOG=1 (dev, issue Android #7): every player move call with its site and state */
+    if (tlog < 0)
+        tlog = getenv("GTA2_TWIN_LOG") != NULL;
+    if (tlog && ret >= 0x0049A560u && ret < 0x0049B0C5u) {
+        uint32_t ped = gta2_player_ped();
+        if (ped && wr_mem_valid(ped, 0x280) && wr_rd32(ped + 0x168) == ctx->r_esi)
+            wr_log("twin: site %08X angle-arg %s heading %u twin %d state %u/%u surf %u pos %.2f,%.2f,%.2f", ret,
+                   MEM32(ctx->r_esp + 4) == ctx->r_esi + 0x40u ? "heading" : "other", MEM16(ctx->r_esi + 0x40) % 1440,
+                   gta2_twin_move_angle(ctx->r_esi), wr_rd32(ped + 0x278), wr_rd32(ped + 0x27C), wr_rd32(ped + 0x254),
+                   (int32_t)wr_rd32(ped + 0x1AC) / 16384.0, (int32_t)wr_rd32(ped + 0x1B0) / 16384.0,
+                   (int32_t)wr_rd32(ped + 0x1B4) / 16384.0);
     }
     if ((ret == 0x0049ACBAu || ret == 0x0049AEA7u || ret == 0x0049A80Bu) &&
         MEM32(ctx->r_esp + 4) == ctx->r_esi + 0x40u) {

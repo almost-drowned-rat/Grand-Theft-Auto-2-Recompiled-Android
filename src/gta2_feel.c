@@ -279,10 +279,10 @@ void gta2_feel_car_pre(void)
     g_cap_rev = g_cap_brake = g_steer_scale = 1.0f;
     if (!pedals_active())
         return;
-    uint32_t ped = gta2_player_ped();
+    uint32_t ped = gta2_control_ped();
     if (!ped || !gta2_player_driving() || !wr_mem_valid(ped, 0x170))
         return;
-    uint32_t player = wr_rd32(ped + 0x15C);
+    uint32_t player = gta2_player();   /* (an RC car's driver has no link of its own to the player) */
     if (!player || !wr_mem_valid(player, 0x90))
         return;
     int gs = gta2_gas_analogue(), bs = gta2_brake_analogue();
@@ -376,7 +376,7 @@ void gta2_feel_car_step(void)
     int steer_on = steer_active(), trig_on = pedals_active();
     if (!steer_on && !trig_on)
         return;
-    uint32_t ped = gta2_player_ped();
+    uint32_t ped = gta2_control_ped();
     if (!ped || !gta2_player_driving() || !wr_mem_valid(ped, 0x170)) {
         smooth = 0;
         return;

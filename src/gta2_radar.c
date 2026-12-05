@@ -347,7 +347,7 @@ static void waypoint_blip(float pz)
 /* the MAP page opens: the cursor on the waypoint, else on the player */
 void gta2_radar_cursor_reset(void)
 {
-    uint32_t ped = gta2_player_ped();
+    uint32_t ped = gta2_control_ped()   /* an RC car: the car (issue Android #8) */;
     if (g_wp_on && !strcmp(g_wp_gmp, g_gmp)) {
         g_cur_x = g_wp_x, g_cur_y = g_wp_y;
     } else if (ped && wr_mem_valid(ped, 0x1B8)) {
@@ -866,7 +866,7 @@ uint32_t gta2_radar_arrows_hide(uint32_t mgr)
     }
     if (mode != NAV_NEAR)
         return hidden;
-    uint32_t ped = gta2_player_ped();
+    uint32_t ped = gta2_control_ped()   /* an RC car: the car (issue Android #8) */;
     if (!ped || !wr_mem_valid(ped, 0x1B8))
         return hidden;
     float px = q14(wr_rd32(ped + 0x1AC)), py = q14(wr_rd32(ped + 0x1B0));
@@ -1024,7 +1024,7 @@ static void draw_player(const view *v, float bx, float by, float angle)
 /* the player's ped and place (in a car: the car's sprite, docs/re/minimap.md 5); 0 = not in play */
 static uint32_t player_place(float *px, float *py, float *pz)
 {
-    uint32_t ped = gta2_player_ped();
+    uint32_t ped = gta2_control_ped()   /* an RC car: the car (issue Android #8) */;
     if (!ped || !wr_mem_valid(ped, 0x1B8) || !picture_ready())
         return 0;
     *px = q14(wr_rd32(ped + 0x1AC));

@@ -7,6 +7,9 @@
 uint32_t gta2_game(void);           /* the game object, 0 outside a game */
 uint32_t gta2_player(void);         /* the local player, 0 outside a game */
 uint32_t gta2_player_ped(void);     /* the player's ped, or 0 */
+/* the ped the player steers: the player's ped, or in control mode 2 (a remote-controlled car, e.g. the RC taxi of
+ * "Taxi Traitor Test!", issue Android #8) the driver of that car - the game's own sub_004A5130 */
+uint32_t gta2_control_ped(void);
 int      gta2_player_driving(void); /* 1: driving a car (not a passenger, not a train) */
 float    gta2_sprint_stamina(void); /* 0..1 sprint stamina (1 = full / INFINITE), for a HUD bar */
 void     gta2_punch_hold(void);            /* punch held: the current weapon's cooldown kept up so it can't fire */

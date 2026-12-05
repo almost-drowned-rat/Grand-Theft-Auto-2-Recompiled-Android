@@ -295,12 +295,29 @@ static int cell_standable(X86Ctx *ctx, int x, int y, int lz)
 
 /* no safe spot known (after a LOAD GAME, a new ped): the nearest standable cell around (x, y), its centre - street
  * level 2 first, then 3, 1, 4 */
-static int nearest_ground(X86Ctx *ctx, int32_t x, int32_t y, int32_t out[3])
+static int nearest_ground_from(X86Ctx *ctx, int32_t x, int32_t y, int first, int32_t out[3]);
+static int nearest_ground(X86Ctx *ctx, int32_t x, int32_t y, int32_t out[3]) { return nearest_ground_from(ctx, x, y, 2, out); }
+
+/* inside a block (issue Android #7: MODERN's stick jumped the player into a house's diagonal wall, where he stood):
+ * the block at the player's level is flat or a diagonal wall (not a ramp - a ramp is walked on) and has a roof */
+static int inside_block(X86Ctx *ctx, int x, int y, int lz)
 {
-    static const int lv[4] = { 2, 3, 1, 4 };
+    uint32_t c = map_block(ctx, x, y, lz);
+    if (!c || !wr_rd16(c + 8))
+        return 0;
+    int slope = wr_rd8(c + 11) >> 2;
+    return slope == 0 || slope >= 45;
+}
+
+/* the level asked for first (the player's own), then 2, 3, 1, 4 */
+static int nearest_ground_from(X86Ctx *ctx, int32_t x, int32_t y, int first, int32_t out[3])
+{
+    int lv[5] = { first, 2, 3, 1, 4 };
     int bx = x >> 14, by = y >> 14;
     for (int r = 0; r <= 3; r++)
-        for (int l = 0; l < 4; l++) {
+        for (int l = 0; l < 5; l++) {
+            if (l > 0 && lv[l] == first)
+                continue;
             int best = -1;
             int32_t bd = 0;
             for (int dy = -r; dy <= r; dy++)
@@ -350,8 +367,30 @@ static int rescue_check(X86Ctx *ctx, uint32_t ped, uint32_t spr)
                              * BEFORE the fall (the landing put him there - it may be what failed) */
                             : g_last_rescue_ms && SDL_GetTicks() - g_last_rescue_ms < 10000 ? "just rescued"
                             : !cell_standable(ctx, x >> 14, y >> 14, z >> 14) ? "the map has no free ground here" : NULL;
+            int32_t ng[3];
+            if (why && !strcmp(why, "the map has no free ground here") && inside_block(ctx, x >> 14, y >> 14, z >> 14) &&
+                nearest_ground_from(ctx, x, y, z >> 14, ng)) {   /* in a wall: out to the nearest free ground */
+                uint32_t a[3] = { (uint32_t)ng[0], (uint32_t)ng[1], (uint32_t)ng[2] }, ecx = ctx->r_ecx;
+                ctx->r_ecx = spr;
+                wr_call_guest(ctx, FN_SPRITE_SETPOS, 3, a);
+                ctx->r_ecx = ecx;
+                g_zstable = 0;
+                g_last_rescue_ms = SDL_GetTicks();
+                wr_log("wall rescue: in a block at %.2f,%.2f,%.2f -> nearest ground %.2f,%.2f,%.2f", x / 16384.0,
+                       y / 16384.0, z / 16384.0, ng[0] / 16384.0, ng[1] / 16384.0, ng[2] / 16384.0);
+                return 1;
+            }
             if (why) {
                 wr_log("air rescue: no safe spot at %.2f,%.2f,%.2f (%s)", x / 16384.0, y / 16384.0, z / 16384.0, why);
+                for (int k = -1; k <= 0 && !strcmp(why, "the map has no free ground here"); k++) {   /* the block, to see why */
+                    uint32_t c = map_block(ctx, x >> 14, y >> 14, (z >> 14) + k);
+                    if (c)
+                        wr_log("air rescue:   block level %d: L %04X R %04X T %04X B %04X lid %04X type %02X slope %d",
+                               (z >> 14) + k, wr_rd16(c), wr_rd16(c + 2), wr_rd16(c + 4), wr_rd16(c + 6), wr_rd16(c + 8),
+                               wr_rd8(c + 11) & 3, wr_rd8(c + 11) >> 2);
+                    else
+                        wr_log("air rescue:   block level %d: air", (z >> 14) + k);
+                }
             } else {
                 int32_t m = 0x4000 * 15 / 100, bx = x & ~0x3FFF, by = y & ~0x3FFF;
                 int32_t cx = x - bx < m ? bx + m : x - bx > 0x4000 - m ? bx + 0x4000 - m : x;
