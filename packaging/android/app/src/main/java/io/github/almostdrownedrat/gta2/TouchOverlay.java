@@ -112,6 +112,13 @@ public class TouchOverlay extends View {
             save();
             prefs.edit().putBoolean("ls_shown_090", true).apply();
         }
+        {   // the layout in the log (x y radius scale hidden per button): a player's layout can become the default
+            StringBuilder sb = new StringBuilder("[TOUCH] layout gscale " + gscale + " sens " + sens + " fixed " + fixedStick);
+            for (int i = 0; i < N; i++)
+                sb.append(" | ").append(NAMES[i]).append(' ').append(cx[i]).append(' ').append(cy[i]).append(' ')
+                  .append(r[i]).append(' ').append(sc[i]).append(hidden[i] ? " h" : "");
+            android.util.Log.i("GTA2", sb.toString());
+        }
         updateVisibility();
     }
 
