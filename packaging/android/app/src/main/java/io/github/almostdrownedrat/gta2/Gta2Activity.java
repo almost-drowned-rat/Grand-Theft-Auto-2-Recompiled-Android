@@ -357,9 +357,12 @@ public class Gta2Activity extends SDLActivity {
                     @Override void step(int d) { mOverlay.setScale(Math.max(0.5f, Math.min(1.5f, mOverlay.getScale() + 0.25f * d))); }
                 });
                 l.add(new SideMenu.Item("Hide single touch buttons") { @Override void run() { mMenu.push(hidePage()); } });
-                l.add(new SideMenu.Item("Opacity") {           // 25-100 %
-                    @Override String value() { return mOverlay.getOpacity() + " %"; }
-                    @Override void step(int d) { mOverlay.setOpacity(Math.max(25, Math.min(100, mOverlay.getOpacity() + 25 * d))); }
+                l.add(new SideMenu.Item("Opacity") {           // 10-100 % in steps of 10 (issue #6: 50 % was the lowest
+                    @Override String value() { return mOverlay.getOpacity() + " %"; }   // useful one before)
+                    @Override void step(int d) {
+                        int o = Math.round((mOverlay.getOpacity() + 10 * d) / 10f) * 10;   // an old 25 / 75 snaps to the grid
+                        mOverlay.setOpacity(Math.max(10, Math.min(100, o)));
+                    }
                 });
                 l.add(new SideMenu.Item("Left stick") {        // Floating = centres where the thumb lands (issue #1)
                     @Override String value() { return mOverlay.getFixedStick() ? "Fixed" : "Floating"; }
@@ -367,7 +370,10 @@ public class Gta2Activity extends SDLActivity {
                 });
                 l.add(new SideMenu.Item("Stick sensitivity") {
                     @Override String value() { return pct(mOverlay.getSensitivity()); }
-                    @Override void step(int d) { mOverlay.setSensitivity(Math.max(1f, Math.min(3f, mOverlay.getSensitivity() + 0.5f * d))); }
+                    @Override void step(int d) {                // 100-300 % in steps of 25 (issue #6: 125 / 175 %)
+                        float v = Math.round((mOverlay.getSensitivity() + 0.25f * d) * 4f) / 4f;
+                        mOverlay.setSensitivity(Math.max(1f, Math.min(3f, v)));
+                    }
                 });
                 l.add(new SideMenu.Item("Reset touch layout") { @Override void run() { mOverlay.resetLayout(); mMenu.refresh(); } });
                 return l;
