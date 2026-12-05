@@ -33,8 +33,9 @@ public class TouchOverlay extends View {
                                     "D-PAD RIGHT", "RIGHT STICK" };
     private static final String[] LABELS = { "", "", "", "", "LB", "RB", "START", "LT", "RT", "",
                                               "BACK", "LS", "RS", "▲", "▼", "◀", "▶", "" };
-    /** hidden unless the player shows it: R3 and the D-pad (LS shown since 0.9.0: MODERN 2's radio / radio wheel, L3) */
-    private static boolean hiddenByDefault(int i) { return i == RS || (i >= UP && i <= RIGHT); }
+    /** hidden unless the player shows it: the D-pad (LS / RS shown since 0.9.0: the maintainer's layout; L3 = MODERN 2's
+     *  radio / radio wheel, R3 = horn / fart) */
+    private static boolean hiddenByDefault(int i) { return i >= UP && i <= RIGHT; }
     private static boolean centred(int i) { return i == START || i == BACK; }     // x 0 = the screen's centre
     private static boolean face(int i) { return i <= BTN_Y; }
     // the Xbox pad's letters and colours: A green, B red, X blue, Y yellow
@@ -113,6 +114,7 @@ public class TouchOverlay extends View {
         opacity = prefs.getInt("opacity", 50);
         if (!prefs.getBoolean("ls_shown_090", false)) {   // 0.9.0, once: LS shown for everyone (the radio is on L3)
             hidden[LS] = false;
+            hidden[RS] = false;
             save();
             prefs.edit().putBoolean("ls_shown_090", true).apply();
         }
