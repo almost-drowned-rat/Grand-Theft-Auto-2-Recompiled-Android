@@ -47,7 +47,7 @@ compiled **on your device** once, and then it plays - with a gamepad, a handheld
 | 📱 | **Made for Android** | - always full screen and landscape<br>- ASPECT RATIO AUTO: the display's own shape, e.g. 20:9 or 19.5:9 (the default on Android)<br>- real widescreen: you see more of the city, nothing is stretched<br>- the menus stay 4:3<br>- render resolution and texture filtering of your choice |
 | 👆 | **Touch controls** | - a ready layout at half size, every button movable and resizable<br>- LS for the radio and the radio wheel, RS for the horn<br>- button size and opacity<br>- a floating or a fixed left stick<br>- on Automatic they hide while a gamepad is used<br>- the device's own vibration |
 | 🎮 | **Gamepads** | - any gamepad, also a handheld's built-in controls (e.g. the Odin's)<br>- rumble on the pad you used last<br>- MODERN 2 by default (gas on A, brake on X, fire on R2, weapon wheel on L1, radio on L3), MODERN (gas and brake on the triggers), CLASSIC or your own mapping<br>- a weapon wheel inspired by GTA V's, with slow motion<br>- a controller layout picture of your own pad (DualShock, Xbox or Joy-Con)<br>- button combinations such as LB + A<br>- three mapping profiles<br>- analogue steering, pedals and walking (by maverick-hunter) |
-| ⬅️ | **BACK menu** | - the system back gesture or button opens a side menu<br>- Controls: touch buttons, layout, size, opacity<br>- Saves: import / export<br>- Export log<br>- Soundtracks<br>- Shaders<br>- Graphics driver |
+| ⬅️ | **BACK menu** | - the system back gesture or button opens a side menu<br>- Controls: touch buttons, layout, size, opacity<br>- Import / Export: saves, soundtracks, shaders, translations, log<br>- Settings: graphics driver, licences |
 | ⌨️ | **Player name** | - on the PLAYER line press A (or Enter)<br>- the on-screen keyboard opens<br>- the name shows above it<br>- Enter on the keyboard confirms it |
 | 🔦 | **Enhanced lighting** | - every light of the game per pixel, on by default<br>- headlight pools and brake lights<br>- sirens<br>- glowing neon signs and bloom<br>- fire and muzzle flash light<br>- burning cars with smoke, embers and heat haze<br>- shadows of pedestrians<br>- ORIGINAL keeps the game's own look |
 | 🩸 | **Gore** | - blood on or off<br>- bodies that stay<br>- bigger and longer-lasting pools<br>- bloody tyre tracks from every car that runs someone over<br>- bloody drift marks out of the pool<br>- its own chance for NPC cars and your car, in 5 % steps |
@@ -57,7 +57,7 @@ compiled **on your device** once, and then it plays - with a gamepad, a handheld
 | 🏠 | **Main menu and profiles** | - a main menu in the game's own look: PLAY, MULTIPLAYER, RECOMP OPTIONS<br>- a page per profile: areas, bonus stages, save games<br>- rename and delete a profile right in the LOAD GAME list<br>- cheats per profile<br>- an on-screen keyboard for typing with a controller<br>- multiplayer: coming soon |
 | 🧩 | **Mods** | - every folder in `mods/` is a mod<br>- graphics, maps, scripts, texts and sounds<br>- nothing in the game's own folder is changed<br>- switched on and off in RECOMP OPTIONS > MODS<br>- on Android only mods without code |
 | 📻 | **Radio and MIXTAPE** | - hold L3 / LS in a car: a car radio, pick the station from a list or turn the TUNE knob, with real noise in between<br>- REMEMBER RADIO STATION: your last station in every car<br>- your own music as a radio station<br>- MP3, FLAC, Ogg Vorbis and WAV<br>- one album folder each under `media/`<br>- all albums or one, in order or shuffled |
-| 📺 | **Shaders** | - RetroArch slang shader presets through librashader<br>- the whole libretro collection as one `.zip`<br>- imported in BACK > Settings > Shaders |
+| 📺 | **Shaders** | - RetroArch slang shader presets through librashader<br>- the whole libretro collection as one `.zip`<br>- imported in BACK > Import / Export > Shaders |
 | 🖥️ | **Graphics driver** | - Vulkan 1.1<br>- the system driver is enough<br>- or a Turnip driver package of your choice |
 | 🌍 | **9 languages** | - English and Spanish with the game<br>- German, French, Italian, Polish, Russian, Japanese and Chinese with the translations pack<br>- all game texts |
 | 🕹️ | **Gameplay extras** | - a short sprint with a stamina bar<br>- the old GTA 2 Manager's settings: pedestrians, traffic<br>- the game's cheats as switches |
@@ -235,7 +235,7 @@ Click a topic to open it.
 
 - **Falling under the street:** loading a SAVE ANYWHERE save could put you under the street - fixed since v0.6.3. A drop
   under the street can still happen now and then, the trigger is not known; the game now gets you out by itself. If it
-  happens to you, please open an issue and attach the log (BACK > Settings > Export log; it records the drop as
+  happens to you, please open an issue and attach the log (BACK > Import / Export > Export log; it records the drop as
   `fall:`, `surface:` and `air rescue:` lines).
 
 ## Requirements
@@ -268,13 +268,14 @@ original. After an app update the game is built again from that copy - no need t
 - **Player name:** on the PLAYER line press A (or Enter) - the on-screen keyboard opens, the name shows above it,
   Enter on the keyboard confirms it.
 - **BACK** (the system back gesture / button) opens the side menu: **Back to the game**, **Controls** (touch
-  buttons, layout, size, opacity), **Settings** (Saves: import / export, Export log, Soundtracks, Shaders, Graphics driver).
+  buttons, layout, size, opacity), **Import / Export** (Saves, Soundtracks, Shaders, Translations, Export log),
+  **Settings** (Graphics driver, About and licences).
 - **RECOMP OPTIONS** in the game's own options menu: render resolution, texture filtering, frame rate (30 / 60 /
   120 interpolated), aspect ratio (4:3 / 16:9 / 16:10 / 21:9 / AUTO, real widescreen), V-Sync, FPS counter, enhancements
   (a **minimap** with its own switches and a map of the whole district in the pause menu, a steady manual camera, a day / night cycle, save anywhere,
   analogue steering, sprint presets, the old GTA 2 Manager's gameplay settings), cheats, language, controls (classic / modern / own mapping in three profiles),
   MIXTAPE (your own music as a radio station: put album
-  folders into `media/`), shaders (RetroArch slang shader packs: BACK > Settings > Shaders imports a .zip or a
+  folders into `media/`), shaders (RetroArch slang shader packs: BACK > Import / Export > Shaders imports a .zip or a
   folder into `shader/`).
 - The game's folder on the device: `Android/data/io.github.almostdrownedrat.gta2/files/` - `game/` (the game's
   files), `saves/`, `data/` (logs: `data/gta2.log`), `media/` (your music), `shader/` (your shader packs), `mods/` (every folder in it is one mod; on Android 11+ a

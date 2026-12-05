@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // MediaImport.java - from the xbox-recomp toolkit's Android template (templates/android, THPS 2X v2.0.2; agent L),
 // taken over for Grand Theft Auto 2 Recompiled 2026-11-26 (there: the radio station MIXTAPE plays the albums).
-// BACK > Settings > Soundtracks (2026-11-24, the maintainer's design): the player picks a whole
+// BACK > Import / Export > Soundtracks (2026-11-24, the maintainer's design): the player picks a whole
 // folder with the system's folder picker (Storage Access Framework, also SD cards) and the app copies its music into
 // <userDir>/media/<folder name>/, keeping the sub folders. The toolkit's media scan (src/media/media_scan.h) then makes
 // every folder that holds music itself one album - so a folder with music files is one album, and a folder with album

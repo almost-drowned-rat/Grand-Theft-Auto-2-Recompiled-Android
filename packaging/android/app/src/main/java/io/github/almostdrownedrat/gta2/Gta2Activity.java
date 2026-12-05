@@ -315,7 +315,7 @@ public class Gta2Activity extends SDLActivity {
         immersive();
     }
 
-    // ---- The menu (the maintainer's fixed order for all ports): Back to the game, Controls, Settings ----------
+    // ---- The menu: Back to the game, Controls, Import / Export (GTA 2, maintainer 2026-12-05), Settings --------
 
     private static String pct(float f) { return Math.round(f * 100) + " %"; }
 
@@ -326,6 +326,7 @@ public class Gta2Activity extends SDLActivity {
                 java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
                 l.add(new SideMenu.Item("Back to the game") { @Override void run() { mMenu.close(); } });
                 l.add(new SideMenu.Item("Controls") { @Override void run() { mMenu.push(controlsPage()); } });
+                l.add(new SideMenu.Item("Import / Export") { @Override void run() { mMenu.push(importExportPage()); } });
                 l.add(new SideMenu.Item("Settings") { @Override void run() { mMenu.push(settingsPage()); } });
                 return l;
             }
@@ -427,10 +428,11 @@ public class Gta2Activity extends SDLActivity {
         };
     }
 
-    /** Settings: Saves, Export log, Soundtracks, Shaders, Graphics driver, About and licences. */
-    private SideMenu.Page settingsPage() {
+    /** Import / Export (maintainer 2026-12-05): everything that comes in or goes out as a file - Saves, Soundtracks,
+     *  Shaders, Translations, Export log. */
+    private SideMenu.Page importExportPage() {
         return new SideMenu.Page() {
-            public String title() { return "Settings"; }
+            public String title() { return "Import / Export"; }
             public java.util.List<SideMenu.Item> items() {
                 java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
                 l.add(new SideMenu.Item("Saves") { @Override void run() { mMenu.push(savesPage()); } });
@@ -447,6 +449,20 @@ public class Gta2Activity extends SDLActivity {
                         @Override void run() { mMenu.push(shadersPage()); }
                     });
                 }
+                l.add(new SideMenu.Item("Translations: " + (transFile().isFile() ? "installed" : "none")) {
+                    @Override void run() { mMenu.push(translationsPage()); }
+                });
+                return l;
+            }
+        };
+    }
+
+    /** Settings: Graphics driver, About and licences. */
+    private SideMenu.Page settingsPage() {
+        return new SideMenu.Page() {
+            public String title() { return "Settings"; }
+            public java.util.List<SideMenu.Item> items() {
+                java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
                 String drv = driverName(Gta2Activity.this);
                 l.add(new SideMenu.Item("Graphics driver: " + (drv != null ? drv : "system")) {
                     @Override void run() { mMenu.push(driverPage()); }
@@ -482,7 +498,7 @@ public class Gta2Activity extends SDLActivity {
 
     private static final int PICK_DRIVER = 4711, PICK_SAVE_EXPORT = 4713, PICK_SAVE_IMPORT = 4714,
                              PICK_LOG_EXPORT = 4715, PICK_MEDIA = 4716,
-                             PICK_SHADER_ZIP = 4717, PICK_SHADER_DIR = 4718;
+                             PICK_SHADER_ZIP = 4717, PICK_SHADER_DIR = 4718, PICK_TRANS = 4719;
     private static final android.net.Uri DOWNLOADS =
         android.net.Uri.parse("content://com.android.providers.downloads.documents/root/downloads");
 
@@ -505,7 +521,7 @@ public class Gta2Activity extends SDLActivity {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
-        if (request < PICK_DRIVER || request > PICK_SHADER_DIR) {          // SDL's own file dialog
+        if (request < PICK_DRIVER || request > PICK_TRANS) {          // SDL's own file dialog
             super.onActivityResult(request, result, data);
             return;
         }
@@ -514,6 +530,7 @@ public class Gta2Activity extends SDLActivity {
         android.net.Uri u = data.getData();
         switch (request) {
             case PICK_MEDIA: importMedia(u); break;
+            case PICK_TRANS: importTranslations(u); break;
             case PICK_SHADER_ZIP: case PICK_SHADER_DIR: importShaders(u, request == PICK_SHADER_DIR); break;
             case PICK_SAVE_EXPORT: {
                 String err = exportSaves(u);
@@ -1050,6 +1067,75 @@ public class Gta2Activity extends SDLActivity {
                 askRestart("Soundtracks", "\"" + p.name + "\" is imported (" + n + (n == 1 ? " album)." : " albums)."));
             });
         }, "media-import").start();
+    }
+
+    // ---- Translations: BACK > Settings > Translations - GTA2-translations.pak (the release's extra file: more
+    // languages, e.g. Portuguese) into the user folder, where the setup puts it too (maintainer 2026-12-05: an update
+    // that only changes the app no longer shows the setup, so the pak needs a way in without it)
+
+    private File transFile() { return new File(userDir(this), "GTA2-translations.pak"); }
+
+    private SideMenu.Page translationsPage() {
+        return new SideMenu.Page() {
+            public String title() { return "Translations"; }
+            public java.util.List<SideMenu.Item> items() {
+                java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
+                l.add(new SideMenu.Item("Import translations (.pak)...") { @Override void run() { mMenu.close(); pickTranslations(); } });
+                File t = transFile();
+                l.add(new SideMenu.Item(t.isFile() ? "Installed: GTA2-translations.pak  - " + MediaImport.mb(t.length())
+                                                   : "Not installed"));
+                l.add(new SideMenu.Item("(GTA2-translations.pak from the release page adds more languages - choose one "
+                                        + "in the game: RECOMP OPTIONS > ENHANCEMENTS > LANGUAGE)"));
+                return l;
+            }
+        };
+    }
+
+    private void pickTranslations() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");                                      // a .pak has no MIME type of its own
+        i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, DOWNLOADS);
+        try {
+            startActivityForResult(i, PICK_TRANS);
+        } catch (Exception e) {
+            message("Translations", "This device has no file picker.");
+        }
+    }
+
+    /** Copies the pak next to the old one and swaps it in only when it is a zip (the pak is one) and complete. */
+    private void importTranslations(final android.net.Uri u) {
+        final File dst = transFile(), tmp = new File(dst.getPath() + ".part");
+        new Thread(() -> {
+            String err = "";
+            try (InputStream in = getContentResolver().openInputStream(u);
+                 java.io.OutputStream out = new java.io.FileOutputStream(tmp)) {
+                if (in == null) throw new IOException("no data");
+                byte[] b = new byte[1 << 16];
+                int n;
+                while ((n = in.read(b)) > 0) out.write(b, 0, n);
+            } catch (IOException e) {
+                err = "The file could not be copied (" + e.getMessage() + ").";
+            }
+            if (err.isEmpty()) {
+                try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(tmp)) {
+                    boolean gxt = false;
+                    for (java.util.Enumeration<? extends java.util.zip.ZipEntry> e = z.entries(); e.hasMoreElements(); )
+                        if (e.nextElement().getName().toLowerCase(java.util.Locale.ROOT).endsWith(".gxt")) gxt = true;
+                    if (!gxt) err = "That is not GTA2-translations.pak (it holds no game texts).";
+                } catch (IOException e) {
+                    err = "That is not GTA2-translations.pak (not a .pak / zip file).";
+                }
+            }
+            if (err.isEmpty() && !tmp.renameTo(dst)) err = "The file could not be stored (storage).";
+            if (!err.isEmpty()) tmp.delete();
+            Log.i(TAG, "[TRANS] import: " + (err.isEmpty() ? "ok, " + dst.length() + " bytes" : err));
+            final String e2 = err;
+            runOnUiThread(() -> {
+                if (!e2.isEmpty()) { message("Translations", e2); return; }
+                askRestart("Translations", "The translations are installed.");
+            });
+        }, "trans-import").start();
     }
 
     // ---- Shaders (ShaderImport.java): BACK > Settings > Shaders - "Import shader pack (.zip)..." / "Import folder..."

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ShaderImport.java - GTA 2 Recompiled for Android (agent L, 2026-11-26): BACK > Settings > Shaders.
+// ShaderImport.java - GTA 2 Recompiled for Android (agent L, 2026-11-26): BACK > Import / Export > Shaders.
 // The player brings RetroArch slang shader packs into <userDir>/shader/ (the same folder as on Linux / Windows,
 // maintainer 2026-11-26): a .zip (e.g. libretro's slang-shaders-master.zip) is copied as it is - the game unpacks it
 // itself at start (winrecomp shaderpack: one root folder stripped, zip-slip guard, CRC-checked, into data/shaders/) -,
