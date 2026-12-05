@@ -315,7 +315,7 @@ public class Gta2Activity extends SDLActivity {
         immersive();
     }
 
-    // ---- The menu: Back to the game, Controls, Settings, Import / Export (GTA 2, maintainer 2026-12-05) --------
+    // ---- The menu: Back to the game, Controls, Graphics driver, About, Import / Export (GTA 2, 2026-12-05) ---
 
     private static String pct(float f) { return Math.round(f * 100) + " %"; }
 
@@ -326,68 +326,34 @@ public class Gta2Activity extends SDLActivity {
                 java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
                 l.add(new SideMenu.Item("Back to the game") { @Override void run() { mMenu.close(); } });
                 l.add(new SideMenu.Item("Controls") { @Override void run() { mMenu.push(controlsPage()); } });
-                l.add(new SideMenu.Item("Settings") { @Override void run() { mMenu.push(settingsPage()); } });
+                String drv = driverName(Gta2Activity.this);   // Settings split up (maintainer 2026-12-05)
+                l.add(new SideMenu.Item("Graphics driver: " + (drv != null ? drv : "system")) {
+                    @Override void run() { mMenu.push(driverPage()); }
+                });
+                l.add(new SideMenu.Item("About and licences") { @Override void run() { mMenu.push(aboutPage()); } });
                 l.add(new SideMenu.Item("Import / Export") { @Override void run() { mMenu.push(importExportPage()); } });
                 return l;
             }
         };
     }
 
-    /** Controls: the touch buttons (automatic / always / off, move, size, hide single ones, opacity, stick, reset)
-     *  and the connected controllers. */
+    // Controls (the maintainer's order 2026-12-05): Controllers, Edit touch controls, Reset touch layout
     private SideMenu.Page controlsPage() {
         return new SideMenu.Page() {
             public String title() { return "Controls"; }
             public java.util.List<SideMenu.Item> items() {
                 java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
-                // two boxes instead of Automatic / Always / Off (maintainer 2026-12-04: a tick is seen at a glance);
-                // the stored mode stays the same (MODE_AUTO = shown + hidden while a controller is used)
-                l.add(new SideMenu.Check("Touch buttons") {
-                    @Override boolean get() { return mOverlay.getMode() != TouchOverlay.MODE_OFF; }
-                    @Override void set(boolean on) {
-                        mOverlay.setMode(on ? TouchOverlay.MODE_AUTO : TouchOverlay.MODE_OFF);
-                        try { nativeTouchPadEnable(on); } catch (UnsatisfiedLinkError ignored) { }
-                    }
-                });
-                if (mOverlay.getMode() != TouchOverlay.MODE_OFF)
-                    l.add(new SideMenu.Check("Hide them while a controller is used") {
-                        @Override boolean get() { return mOverlay.getMode() == TouchOverlay.MODE_AUTO; }
-                        @Override void set(boolean on) { mOverlay.setMode(on ? TouchOverlay.MODE_AUTO : TouchOverlay.MODE_ALWAYS); }
-                    });
                 l.add(new SideMenu.Item("Controllers") { @Override void run() { mMenu.push(padPage()); } });
-                l.add(new SideMenu.Item("Move and resize touch buttons") {
-                    @Override void run() { mMenu.close(); mOverlay.setEditing(true); }
-                });
-                l.add(new SideMenu.Item("Button size") {       // all buttons, 50-150 %
-                    @Override String value() { return pct(mOverlay.getScale()); }
-                    @Override void step(int d) { mOverlay.setScale(Math.max(0.5f, Math.min(1.5f, mOverlay.getScale() + 0.25f * d))); }
-                });
-                l.add(new SideMenu.Item("Single touch buttons") { @Override void run() { mMenu.push(hidePage()); } });
-                l.add(new SideMenu.Item("Opacity") {           // 10-100 % in steps of 10 (issue #6: 50 % was the lowest
-                    @Override String value() { return mOverlay.getOpacity() + " %"; }   // useful one before)
-                    @Override void step(int d) {
-                        int o = Math.round((mOverlay.getOpacity() + 10 * d) / 10f) * 10;   // an old 25 / 75 snaps to the grid
-                        mOverlay.setOpacity(Math.max(10, Math.min(100, o)));
-                    }
-                });
-                l.add(new SideMenu.Item("Left stick") {        // Floating = centres where the thumb lands (issue #1)
-                    @Override String value() { return mOverlay.getFixedStick() ? "Fixed" : "Floating"; }
-                    @Override void step(int d) { mOverlay.setFixedStick(!mOverlay.getFixedStick()); }
-                });
-                l.add(new SideMenu.Item("Stick sensitivity") {
-                    @Override String value() { return pct(mOverlay.getSensitivity()); }
-                    @Override void step(int d) {                // 100-300 % in steps of 25 (issue #6: 125 / 175 %)
-                        float v = Math.round((mOverlay.getSensitivity() + 0.25f * d) * 4f) / 4f;
-                        mOverlay.setSensitivity(Math.max(1f, Math.min(3f, v)));
-                    }
-                });
+                l.add(new SideMenu.Item("Edit touch controls") { @Override void run() { mMenu.push(editPage()); } });
                 l.add(new SideMenu.Item("Reset touch layout") { @Override void run() { mOverlay.resetLayout(); mMenu.refresh(); } });
                 return l;
             }
         };
     }
 
-    /** The connected controllers as Android sees them (the game merges every one into its input; no swapping). */
+    /** Controllers: the connected pads as Android sees them (the game merges every one into its input; no swapping),
+     *  then the touch controls' two boxes (2026-12-04: a tick is seen at a glance; the stored mode stays the same,
+     *  MODE_AUTO = shown + hidden while a controller is used). */
     private SideMenu.Page padPage() {
         return new SideMenu.Page() {
             public String title() { return "Controllers"; }
@@ -403,9 +369,59 @@ public class Gta2Activity extends SDLActivity {
                     n++;
                 }
                 if (n == 0) l.add(new SideMenu.Item("No controller connected"));
-                if (mOverlay.getMode() != TouchOverlay.MODE_OFF)
+                if (mOverlay.getMode() != TouchOverlay.MODE_OFF) {
                     l.add(new SideMenu.Item("GTA 2 touch controls  (touch"
                         + (mOverlay.getVisibility() == View.VISIBLE ? ")" : ", hidden while a controller is used)")));
+                    l.add(new SideMenu.Check("Hide them while a controller is used") {
+                        @Override boolean get() { return mOverlay.getMode() == TouchOverlay.MODE_AUTO; }
+                        @Override void set(boolean on) { mOverlay.setMode(on ? TouchOverlay.MODE_AUTO : TouchOverlay.MODE_ALWAYS); mMenu.refresh(); }
+                    });
+                }
+                l.add(new SideMenu.Check("Touch controls") {
+                    @Override boolean get() { return mOverlay.getMode() != TouchOverlay.MODE_OFF; }
+                    @Override void set(boolean on) {
+                        mOverlay.setMode(on ? TouchOverlay.MODE_AUTO : TouchOverlay.MODE_OFF);
+                        try { nativeTouchPadEnable(on); } catch (UnsatisfiedLinkError ignored) { }
+                        mMenu.refresh();                         // the lines above it come and go
+                    }
+                });
+                return l;
+            }
+        };
+    }
+
+    /** Edit touch controls: the editor, size, opacity, single buttons, the left stick and its sensitivity. */
+    private SideMenu.Page editPage() {
+        return new SideMenu.Page() {
+            public String title() { return "Edit touch controls"; }
+            public java.util.List<SideMenu.Item> items() {
+                java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
+                l.add(new SideMenu.Item("Move and resize touch controls") {
+                    @Override void run() { mMenu.close(); mOverlay.setEditing(true); }
+                });
+                l.add(new SideMenu.Item("Button size") {       // all buttons, 50-150 %
+                    @Override String value() { return pct(mOverlay.getScale()); }
+                    @Override void step(int d) { mOverlay.setScale(Math.max(0.5f, Math.min(1.5f, mOverlay.getScale() + 0.25f * d))); }
+                });
+                l.add(new SideMenu.Item("Opacity") {           // 10-100 % in steps of 10 (issue #6)
+                    @Override String value() { return mOverlay.getOpacity() + " %"; }
+                    @Override void step(int d) {
+                        int o = Math.round((mOverlay.getOpacity() + 10 * d) / 10f) * 10;   // an old 25 / 75 snaps to the grid
+                        mOverlay.setOpacity(Math.max(10, Math.min(100, o)));
+                    }
+                });
+                l.add(new SideMenu.Item("Show or hide single buttons") { @Override void run() { mMenu.push(hidePage()); } });
+                l.add(new SideMenu.Item("Left stick") {        // Floating = centres where the thumb lands (issue #1)
+                    @Override String value() { return mOverlay.getFixedStick() ? "Fixed" : "Floating"; }
+                    @Override void step(int d) { mOverlay.setFixedStick(!mOverlay.getFixedStick()); }
+                });
+                l.add(new SideMenu.Item("Stick sensitivity") {
+                    @Override String value() { return pct(mOverlay.getSensitivity()); }
+                    @Override void step(int d) {                // 100-300 % in steps of 25 (issue #6: 125 / 175 %)
+                        float v = Math.round((mOverlay.getSensitivity() + 0.25f * d) * 4f) / 4f;
+                        mOverlay.setSensitivity(Math.max(1f, Math.min(3f, v)));
+                    }
+                });
                 return l;
             }
         };
@@ -413,7 +429,7 @@ public class Gta2Activity extends SDLActivity {
 
     private SideMenu.Page hidePage() {
         return new SideMenu.Page() {
-            public String title() { return "Single touch buttons"; }   // ticked = shown
+            public String title() { return "Show or hide single buttons"; }   // ticked = shown
             public java.util.List<SideMenu.Item> items() {
                 java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
                 for (int i = 0; i < TouchOverlay.N; i++) {
@@ -452,22 +468,6 @@ public class Gta2Activity extends SDLActivity {
                 l.add(new SideMenu.Item("Translations: " + (transFile().isFile() ? "installed" : "none")) {
                     @Override void run() { mMenu.push(translationsPage()); }
                 });
-                return l;
-            }
-        };
-    }
-
-    /** Settings: Graphics driver, About and licences. */
-    private SideMenu.Page settingsPage() {
-        return new SideMenu.Page() {
-            public String title() { return "Settings"; }
-            public java.util.List<SideMenu.Item> items() {
-                java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
-                String drv = driverName(Gta2Activity.this);
-                l.add(new SideMenu.Item("Graphics driver: " + (drv != null ? drv : "system")) {
-                    @Override void run() { mMenu.push(driverPage()); }
-                });
-                l.add(new SideMenu.Item("About and licences") { @Override void run() { mMenu.push(aboutPage()); } });
                 return l;
             }
         };
