@@ -25,6 +25,8 @@
 #include "gta2_options.h"
 #include "gta2_state.h"
 #include "gta2_saveany.h"
+#include "gta2_profiles.h"
+#include "gta2_osk.h"
 #include "render/gta2_render.h"
 #include "gta2_input.h"
 #include "gta2_padview.h"
@@ -39,6 +41,7 @@
 #include "platform/wr_platform.h"
 #include "wr.h"
 #include "gta2_prompts.h"   /* the button / key symbols (Kenney's Input Prompts, CC0) */
+#include "gta2_mp.h"
 #include <SDL3/SDL.h>
 
 #include <ctype.h>
@@ -76,15 +79,21 @@ enum { SND_UP = 1, SND_DOWN = 2, SND_VALUE = 3, SND_SELECT = 5, SND_BACK = 6 };
 enum { VP_ROOT, VP_SOUND, VP_DISPLAY, VP_PERF, VP_LANG, VP_CONTROLS, VP_CHEATS, VP_EXIT, VP_PAUSE, VP_QUIT, VP_RESTART,
        VP_QUITPROG, VP_MAPPING, VP_GAMEPLAY, VP_SHADERS, VP_SHBROWSE, VP_SHPARAMS, VP_OVERVIEW, VP_PADVIEW, VP_SOUNDTRACK,
        VP_MINIMAP, VP_MAP, VP_ANALOGUE, VP_SPRINTBAR, VP_DAYNIGHT, VP_NEWS, VP_GORE, VP_CAMERA,
-       VP_MODS, VP_MOD, VP_MODRESTART, VP_SAVESLOTS, VP_OVERWRITE, VP_LOADSLOTS, VP_COUNT };
+       VP_MODS, VP_MOD, VP_MODRESTART, VP_SAVESLOTS, VP_OVERWRITE, VP_LOADSLOTS, VP_MP, VP_MPLOBBY,
+       VP_PROFILES, VP_PROFILE, VP_NEWGAME, VP_RENAME, VP_DELPROF, VP_PLAY, VP_COUNT };
 enum { L_PAGE, L_OPT, L_VOL, L_CHEAT, L_LANG, L_ACTION, L_BACK, L_DEVICE, L_BIND, L_SHON, L_SHPRESET, L_SHITEM, L_SHRES, L_SHPARAMS, L_SHPARAM, L_OVR, L_PADVIEW, L_MTSRC, L_MTMODE, L_PROFILE, L_SUBPAGE /* a page entered from a line of its own: drawn at the right edge with a ">" */,
        L_HEAD /* a heading or an empty line: not chosen, the cursor passes over it */,
        L_SAVE /* SAVE GAME (issue #6): its value is why not, if a save is refused now */,
        L_MODENT /* MODS: a mod (arg = its index), opens its page */, L_MODON /* the mod's ON / OFF (code mods) */,
        L_MODOPT /* a line of the mod's own (arg = mod << 8 | option) */,
-       L_SLOTSAVE /* SAVE GAME > a manual slot (arg 1..10) */, L_SLOTLOAD /* LOAD GAME > a slot (arg 0 = AUTOSAVE) */ };
+       L_SLOTSAVE /* SAVE GAME > a manual slot (arg 1..10) */, L_SLOTLOAD /* LOAD GAME > a slot (arg 0 = AUTOSAVE) */,
+       L_MP /* MULTIPLAYER: a line of gta2_mp.c (arg = MPL_*) */,
+       L_PROF /* LOAD GAME: a profile (arg = slot) */, L_AREA /* a profile: start an area (arg = area << 4 | bonus) */,
+       L_CHURCH /* a profile: its church save */, L_NAMEEDIT /* NEW GAME / RENAME: the name being typed */ };
 enum { ACT_UNLOCK_AREAS = 1, ACT_RESTART_NOW, ACT_RESTART_LATER, ACT_EXIT_NO, ACT_EXIT_YES, ACT_RESUME, ACT_QUIT_YES,
-       ACT_RESTART_YES, ACT_NO, ACT_QUITPROG_YES, ACT_TEST_PICTURE, ACT_DEBUG_SINK, ACT_DEBUG_BACK, ACT_OVERWRITE_YES };
+       ACT_RESTART_YES, ACT_NO, ACT_QUITPROG_YES, ACT_TEST_PICTURE, ACT_DEBUG_SINK, ACT_DEBUG_BACK, ACT_OVERWRITE_YES,
+       ACT_NEW_START, ACT_RENAME, ACT_RENAME_DONE, ACT_DELETE, ACT_DELETE_YES, ACT_PLAY_RESUME, ACT_PLAY_NEW,
+       ACT_PLAY_LOAD, ACT_PLAY_SCORES };
 enum { VOL_MUSIC, VOL_SFX };
 enum { HOST_FRONTEND, HOST_PAUSE };
 static int g_host = HOST_FRONTEND;   /* where the menu is drawn: the frontend's page 12 or the pause menu */
@@ -240,6 +249,15 @@ static const mline l_lang_restart[] = { { "RESTART NOW", L_ACTION, ACT_RESTART_N
                                         { "RESTART LATER", L_ACTION, ACT_RESTART_LATER } };
 static int g_map_keyboard;          /* DEVICE: 0 controller, 1 keyboard */
 static int g_wait = -1;             /* function waiting for a button / key */
+static int g_name_editing;          /* NEW GAME / RENAME: a name is being typed */
+#define KEY_K 0x25u                 /* DirectInput K */
+/* A letter is typed now (a name, the letter code, the game's own name entry) or a key is being bound: K is then a key
+ * like any other, not CONFIRM */
+static int menu_typing(uint32_t f)
+{
+    return g_wait >= 0 || g_name_editing || gta2_mp_editing() ||
+           (f && wr_mem_valid(f + 0x110u, 4) && wr_rd32(f + 0x110u) == 3);
+}
 static uint32_t g_wait_t0;
 static uint64_t g_wait_pad_base;    /* held when the wait began */
 static uint8_t g_wait_key_base[256];
@@ -285,7 +303,24 @@ static const mline l_loadslots[] = {
     { "SAVE 9", L_SLOTLOAD, 9 }, { "SAVE 10", L_SLOTLOAD, 10 },
 };
 static int g_slot_pick;   /* OVERWRITE?: the slot asked about */
-static int g_main_n = 3;   /* the main menu's lines (4 with LOAD GAME): EXIT GAME is the last */
+/* MULTIPLAYER (M9.3): the lines come from gta2_mp.c, rebuilt every frame (players come and go) */
+static mline l_mp[48];
+static int g_main_n = 3;   /* the main menu's lines: EXIT GAME is the last */
+/* LOAD GAME > the profiles > a profile (areas, then saves); NEW GAME; RENAME; DELETE? (maintainer 2026-12-05: the PLAY
+ * page dissolved; the game's own look) */
+static mline l_profiles[GTA2_PROFILES + 2];
+static mline l_profile[40];
+static char g_prof_title[16], g_prof_names[GTA2_PROFILES][16], g_area_names[16][28];
+static int g_prof_slot = -1;   /* the profile its page / RENAME / DELETE are about; NEW GAME's new slot */
+static int g_profile_from_list;   /* the profile's page came from the profile list (else: the only profile) */
+/* PLAY (maintainer 2026-12-05, back as a category): RESUME GAME (only with a save), NEW GAME, LOAD GAME */
+static mline l_play[4];
+static char g_name_buf[10];    /* NEW GAME / RENAME: the name being typed */
+static const mline l_newgame[] = { { "NAME", L_NAMEEDIT, 0 }, { "START DOWNTOWN", L_ACTION, ACT_NEW_START },
+                                   { "CANCEL", L_ACTION, ACT_NO } };
+static const mline l_rename[] = { { "NAME", L_NAMEEDIT, 0 }, { "DONE", L_ACTION, ACT_RENAME_DONE },
+                                  { "CANCEL", L_ACTION, ACT_NO } };
+static const mline l_delprof[] = { { "NO", L_ACTION, ACT_NO }, { "YES", L_ACTION, ACT_DELETE_YES } };
 
 static mpage g_pages[VP_COUNT] = {
     [VP_ROOT]    = { "RECOMP OPTIONS", -1, l_root, (int)(sizeof l_root / sizeof l_root[0]) },
@@ -322,6 +357,14 @@ static mpage g_pages[VP_COUNT] = {
     [VP_SAVESLOTS] = { "SAVE GAME", VP_PAUSE, l_saveslots, GTA2_SAVE_SLOTS },
     [VP_OVERWRITE] = { "OVERWRITE?", VP_SAVESLOTS, l_overwrite, 2 },
     [VP_LOADSLOTS] = { "LOAD GAME", -1, l_loadslots, GTA2_SAVE_SLOTS + 1 },
+    [VP_MP]      = { "MULTIPLAYER", -1, l_mp, 0 },
+    [VP_MPLOBBY] = { "MULTIPLAYER GAME", VP_MP, l_mp, 0 },
+    [VP_PLAY]    = { "PLAY", -1, l_play, 0 },
+    [VP_PROFILES] = { "LOAD GAME", VP_PLAY, l_profiles, 0 },
+    [VP_PROFILE] = { g_prof_title, VP_PLAY, l_profile, 0 },   /* parent: the profiles, or PLAY with one profile */
+    [VP_NEWGAME] = { "NEW GAME", VP_PLAY, l_newgame, 3 },
+    [VP_RENAME]  = { "RENAME PROFILE", VP_PROFILE, l_rename, 3 },
+    [VP_DELPROF] = { "DELETE PROFILE?", VP_PROFILE, l_delprof, 2 },
 };
 
 /* ---- state --------------------------------------------------------------------------------- */
@@ -400,10 +443,22 @@ static void lang_step(int d)
 
 static int cheat_on(int i) { return wr_rd8(g_cheats[i].flag) != 0; }
 
+/* the cheats are the profile's own (maintainer 2026-12-05: not carried from one profile to the next): settings.ini
+ * prof<slot>_cheat_*; BLOOD (a GORE setting) stays one for all */
+static void cheat_key(int i, char *out, size_t cap)
+{
+    if (i == CHEAT_BLOOD)
+        snprintf(out, cap, "%s", g_cheats[i].key);
+    else
+        snprintf(out, cap, "prof%d_%s", gta2_prof_current(), g_cheats[i].key);
+}
+
 static void cheat_set(int i, int on)
 {
+    char key[48];
+    cheat_key(i, key, sizeof key);
     wr_wr8(g_cheats[i].flag, (uint8_t)(on != 0));
-    wr_settings_set_int(g_cheats[i].key, on != 0);
+    wr_settings_set_int(key, on != 0);
 }
 
 /* the SOURCE choice: -1 = ALL ALBUMS, else the album */
@@ -539,9 +594,18 @@ static void line_value(const mline *l, char *v, size_t cap)
         snprintf(v, cap, "%s", gta2_mods_has_code(l->arg) ? (gta2_mods_on(l->arg) ? "ON" : "OFF") : ">");
         break;
     case L_MODON: snprintf(v, cap, "%s", gta2_mods_on(l->arg) ? "ON" : "OFF"); break;
+    case L_MP: gta2_mp_line_value(l->arg, v, cap); break;
     case L_MODOPT: snprintf(v, cap, "%s", gta2_mods_opt_choice(l->arg >> 8, l->arg & 0xFF)); break;
     case L_SLOTSAVE:
     case L_SLOTLOAD: gta2_saveany_slot_info(l->arg, v, cap); break;
+    case L_CHURCH: gta2_prof_church_info(g_prof_slot, v, cap); break;
+    case L_NAMEEDIT:
+        if (g_vp == VP_NEWGAME && g_prof_slot < 0)
+            snprintf(v, cap, "ALL 8 PROFILES USED");
+        else
+            snprintf(v, cap, "%s%s", g_name_buf, g_name_editing && (wr_time_ms() / 400) & 1 ? "_" : "");
+        break;
+    case L_PROF: if (l->arg == gta2_prof_current()) snprintf(v, cap, "LAST PLAYED"); break;
     case L_SAVE: {   /* why a save is refused now (empty = allowed) */
         const char *why = gta2_saveany_refusal();
         snprintf(v, cap, "%s", why ? why : "");
@@ -685,6 +749,140 @@ static void build_mod_page(int m)
     g_pages[VP_MOD].n = n;
 }
 
+/* LOAD GAME: the profiles with a name */
+static int build_profiles_page(void)
+{
+    int n = 0;
+    for (int s = 0; s < GTA2_PROFILES; s++)
+        if (gta2_prof_name(s, g_prof_names[s], sizeof g_prof_names[s]) > 0)
+            l_profiles[n++] = (mline){ g_prof_names[s], L_PROF, s };
+    int used = n;
+    if (!n)
+        l_profiles[n++] = (mline){ "NO PROFILES YET - NEW GAME", L_HEAD, 0 };
+    g_pages[VP_PROFILES].n = n;
+    return used;
+}
+
+/* a profile's page: the unlocked areas and bonus stages, then its saves. The profile becomes the
+ * game's current one (the save lines and the areas read that slot) */
+static void build_profile_page(X86Ctx *ctx, uint32_t f, int slot)
+{
+    static const char *const area[3] = { "DOWNTOWN", "RESIDENTIAL", "INDUSTRIAL" };
+    int n = 0, k = 0, max = (int)(sizeof l_profile / sizeof l_profile[0]) - 6;
+    g_prof_slot = slot;
+    if (gta2_prof_current() != slot || wr_rd16(f + 0xD5E) != slot)
+        gta2_prof_select(ctx, f, slot);
+    gta2_prof_name(slot, g_prof_title, sizeof g_prof_title);
+    l_profile[n++] = (mline){ "START AN AREA", L_HEAD, 0 };
+    int na = gta2_prof_area_count(f);
+    if (!na)
+        na = 3;
+    for (int a = 0; a < na && n < max; a++) {
+        if (gta2_prof_unlocked(slot, a, 0) || a == 0)   /* DOWNTOWN is always open */
+            l_profile[n++] = (mline){ area[a], L_AREA, a << 4 };
+        for (int b = 1; b <= gta2_prof_bonus_count(f, a) && n < max && k < 16; b++)
+            if (gta2_prof_unlocked(slot, a, b)) {
+                snprintf(g_area_names[k], sizeof g_area_names[k], "%s BONUS %d", area[a], b);
+                l_profile[n++] = (mline){ g_area_names[k++], L_AREA, a << 4 | b };
+            }
+    }
+    l_profile[n++] = (mline){ "", L_HEAD, 0 };
+    l_profile[n++] = (mline){ "SAVE GAMES", L_HEAD, 0 };
+    int saves = 0;
+    if (gta2_prof_church(slot)) {
+        l_profile[n++] = (mline){ "CHURCH SAVE", L_CHURCH, 0 };
+        saves++;
+    }
+    for (int s = 0; s <= GTA2_SAVE_SLOTS && n < max; s++)
+        if (gta2_saveany_slot_used(s)) {
+            l_profile[n++] = l_loadslots[s];
+            saves++;
+        }
+    if (!saves)
+        l_profile[n++] = (mline){ "NO SAVES YET", L_HEAD, 0 };
+    /* RENAME / DELETE: on the LOAD GAME list with Y / Square now (maintainer 2026-12-05), not here any more */
+    g_pages[VP_PROFILE].n = n;
+}
+
+/* NEW GAME / RENAME: letters and digits from the keyboard (DirectInput codes), Backspace; the pad: up / down change the
+ * last letter, right adds one, left removes one. Returns 1 when Enter ended it, -1 Esc, 0 still typing. */
+static void osk_filter(int mode, int *left, int *right, int *up, int *down, int *enter, int done,
+                       void (*inject)(char));
+static char g_name_inject;   /* a key of the on-screen keyboard, typed at the next step */
+static void name_inject(char c) { g_name_inject = c; }
+
+static int name_edit_step(const uint8_t *dik, int left, int right, int up, int down, int enter, int esc)
+{
+    static uint8_t prev[256];
+    static const char k_row[] = "QWERTYUIOP", k_row2[] = "ASDFGHJKL", k_row3[] = "ZXCVBNM", k_dig[] = "1234567890";
+    static const char k_pick[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    /* the letters from the keyboard itself (maintainer 2026-12-05): the menu's key state has W A S D as the arrows
+     * (the walking keys), so W / S moved and A deleted. A letter key held: the arrows this step are its echo. Delete /
+     * Backspace / the pad's Square (Delete in the menu's state) remove the last letter; Left no longer does. */
+    static uint8_t rprev[256];
+    uint8_t raw[256];
+    wr_keys_keyboard_dik(raw);
+    int n = (int)strlen(g_name_buf), cap = 8, letter_held = 0;
+    char add = 0;
+    for (int c = 0; c < 256; c++) {
+        int is_letter = (c >= 0x10 && c < 0x1A) || (c >= 0x1E && c < 0x27) || (c >= 0x2C && c < 0x33) ||
+                        (c >= 0x02 && c < 0x0C);
+        if (is_letter && (raw[c] & 0x80))
+            letter_held = 1;
+        if (add || !(raw[c] & 0x80) || (rprev[c] & 0x80))
+            continue;
+        if (c >= 0x10 && c < 0x10 + 10) add = k_row[c - 0x10];
+        else if (c >= 0x1E && c < 0x1E + 9) add = k_row2[c - 0x1E];
+        else if (c >= 0x2C && c < 0x2C + 7) add = k_row3[c - 0x2C];
+        else if (c >= 0x02 && c < 0x02 + 10) add = k_dig[c - 0x02];
+    }
+    memcpy(rprev, raw, 256);
+    for (int c = 0x0E; dik && !add; c = 0xD3) {   /* Backspace, then Delete (the pad's Square too) */
+        if ((dik[c] & 0x80) && !(prev[c] & 0x80) && !letter_held)   /* not J as the keyboard pad's Square */
+            add = '\b';
+        if (c == 0xD3)
+            break;
+    }
+    /* Backspace / Delete straight from the keyboard: with KEYBOARD MODERN Backspace is the keyboard pad's BACK and
+     * never reaches the menu's key state (maintainer 2026-12-05: deleting did nothing) */
+    static int bs_prev;
+    int nk = 0, bs = 0;
+    const bool *ks = SDL_GetKeyboardState(&nk);
+    if (ks)
+        bs = (SDL_SCANCODE_BACKSPACE < nk && ks[SDL_SCANCODE_BACKSPACE]) ||
+             (SDL_SCANCODE_DELETE < nk && ks[SDL_SCANCODE_DELETE]);
+    if (bs && !bs_prev && !add)
+        add = '\b';
+    bs_prev = bs;
+    if (g_name_inject) {   /* the on-screen keyboard's key (a controller) */
+        if (!add)
+            add = g_name_inject;
+        g_name_inject = 0;
+    }
+    if (dik)
+        memcpy(prev, dik, 256);
+    if (letter_held)
+        left = right = up = down = 0;
+    (void)left;
+    if (add == '\b') {
+        if (n)
+            g_name_buf[--n] = 0;
+    } else if (add && n < cap) {
+        g_name_buf[n++] = add;
+        g_name_buf[n] = 0;
+    } else if ((up || down) && n) {
+        const char *p = strchr(k_pick, g_name_buf[n - 1]);
+        int i = p ? (int)(p - k_pick) : 0, m = (int)sizeof k_pick - 1;
+        g_name_buf[n - 1] = k_pick[(i + (up ? m - 1 : 1)) % m];
+    } else if (right && n < cap) {
+        g_name_buf[n++] = 'A';
+        g_name_buf[n] = 0;
+    }
+    if (esc)
+        return -1;
+    return enter ? 1 : 0;
+}
+
 static const char *line_label(const mline *l)
 {
     if (l->kind == L_MODOPT)
@@ -697,6 +895,8 @@ static const char *line_label(const mline *l)
         return gta2_shader_param_label(l->arg);
     if (l->kind == L_OVR)
         return gta2_overview_label(l->arg);
+    if (l->kind == L_MP)
+        return gta2_mp_line_label(l->arg);
     return l->label;
 }
 
@@ -789,12 +989,145 @@ static void set_item_text(uint32_t va, const char *t)
     wr_wr16(va + 2 * (uint32_t)i, 0);
 }
 
+/* The main menu (page 0; maintainer 2026-12-05): PLAY, MULTIPLAYER, RECOMP OPTIONS, EXIT GAME - the game's own items:
+ * copies of its PLAY item with their own text and action. 0x10F (PLAY) / 0x10D (MULTIPLAYER) do nothing in the game
+ * (Enter on them is taken in gta2_menu_input); PLAY opens the port page VP_PLAY: RESUME GAME, NEW GAME, LOAD GAME,
+ * HIGH SCORES (the game's page 5). The game's own PLAY page (1) is not used. Page 0: u16 count at fe+0x122, item i at
+ * fe+0x126 + i*0x82 (+4 y, +6 text, +0x80 action), cursor markers at fe+0xCAC + 6*i (x, y, visible). Not in a network
+ * game, not on the no-CD menu (action 9). */
+#define ACT_MAIN_MP   0x10Du
+#define ACT_MAIN_PLAY 0x10Fu
+#define HISCORE_PAGE  5u
+static uint8_t g_main_tmpl[0x82], g_main_quit[0x82];
+static int g_main_have;
+
+static void build_main(uint32_t f)
+{
+    uint32_t it = f + 0x126, mk = f + 0xCAC;
+    if (wr_rd32(0x00673E2Cu))
+        return;
+    if (!g_main_have) {   /* the game's own three: PLAY (1), OPTIONS (now RECOMP OPTIONS), QUIT */
+        if (wr_rd16(f + 0x122) != 3 || wr_rd16(it + 0x80) != 1 || wr_rd16(it + 0x82 + 0x80) != PORT_PAGE)
+            return;
+        memcpy(g_main_tmpl, wr_ptr(it), 0x82);
+        memcpy(g_main_quit, wr_ptr(it + 2 * 0x82), 0x82);
+        g_main_have = 1;
+    }
+    typedef struct { const char *t; uint16_t act; } mitem;
+    mitem k[8];
+    int n = 0;
+    k[n++] = (mitem){ "PLAY", ACT_MAIN_PLAY };
+    k[n++] = (mitem){ "MULTIPLAYER", ACT_MAIN_MP };
+    k[n++] = (mitem){ "RECOMP OPTIONS", PORT_PAGE };
+    k[n++] = (mitem){ NULL, 0 };   /* EXIT GAME: the game's QUIT item */
+    /* the lines where the port's pages have theirs (Y_FIRST, Y_STEP): PLAY and the others open in the same place
+     * (maintainer 2026-12-05; the game's own were 250, 270, 290) */
+    int y0 = 205, dy = 20;
+    for (int i = 0; i < n; i++) {
+        uint32_t a = it + (uint32_t)i * 0x82;
+        if (k[i].t) {
+            memcpy(wr_ptr(a), g_main_tmpl, 0x82);
+            set_item_text(a + 6, k[i].t);
+            wr_wr16(a + 0x80, k[i].act);
+        } else {
+            memcpy(wr_ptr(a), g_main_quit, 0x82);
+            set_item_text(a + 6, "EXIT GAME");
+        }
+        uint16_t y = (uint16_t)(y0 + dy * i);
+        wr_wr16(a + 4, y);
+        wr_wr16(mk + 6 * (uint32_t)i, 280);
+        wr_wr16(mk + 6 * (uint32_t)i + 2, (uint16_t)(y + 8));
+        wr_wr8(mk + 6 * (uint32_t)i + 4, 1);
+    }
+    wr_wr16(f + 0x122, (uint16_t)n);
+    if (wr_rd16(f + FE_PAGES + 0xBC6) >= n)
+        wr_wr16(f + FE_PAGES + 0xBC6, 0);
+    g_main_n = n;
+}
+
+/* PLAY: RESUME GAME only when the current profile has a save (church save, or a save-anywhere slot) */
+static void build_play_page(void)
+{
+    int n = 0;
+    if (gta2_prof_church(gta2_prof_current()) || (opt_get(OPT_SAVE_ANYWHERE) && gta2_saveany_any()))
+        l_play[n++] = (mline){ "RESUME GAME", L_ACTION, ACT_PLAY_RESUME };
+    l_play[n++] = (mline){ "NEW GAME", L_ACTION, ACT_PLAY_NEW };
+    l_play[n++] = (mline){ "LOAD GAME", L_ACTION, ACT_PLAY_LOAD };
+    l_play[n++] = (mline){ "HIGH SCORES", L_ACTION, ACT_PLAY_SCORES };
+    g_pages[VP_PLAY].n = n;
+}
+
+/* Enter on a PLAY line. RESUME GAME: the newest save of the current profile (a slot newer than the church save, or
+ * that one). NEW GAME: a free profile slot, its name typed at once. LOAD GAME: the profiles (one profile: its page at
+ * once). HIGH SCORES: the game's own page. */
+static int play_line_of(int act);
+static void play_enter(X86Ctx *ctx, uint32_t f, int act)
+{
+    g_cur_of[VP_PLAY] = play_line_of(act);
+    if (act == ACT_PLAY_RESUME) {
+        int s = gta2_saveany_newest(), ok = s >= 0 ? gta2_saveany_load(ctx, f, s) : gta2_prof_load_church(ctx, f);
+        if (getenv("WR_MENU_LOG"))
+            wr_log("menu: RESUME GAME, newest slot %d, %s", s, ok ? "loaded" : "nothing to load");
+        wr_wr32(FE_SOUND, ok ? SND_SELECT : SND_BACK);
+        return;
+    }
+    if (act == ACT_PLAY_SCORES) {
+        uint32_t a = HISCORE_PAGE;
+        call_this(ctx, FN_GOTO_PAGE, f, 1, &a);
+        wr_wr32(FE_SOUND, SND_SELECT);
+        return;
+    }
+    g_cur = g_top = 0;
+    if (act == ACT_PLAY_NEW) {
+        g_prof_slot = gta2_prof_free();
+        g_vp = VP_NEWGAME;
+        g_name_buf[0] = 0;
+        g_name_editing = g_prof_slot >= 0;
+        if (g_prof_slot < 0)
+            g_cur = 2;   /* all 8 used: only CANCEL (the line says so) */
+    } else {
+        int used = build_profiles_page();
+        g_profile_from_list = used > 1;
+        if (used == 1) {
+            build_profile_page(ctx, f, l_profiles[0].arg);
+            g_vp = VP_PROFILE;
+            g_cur = 1;
+        } else {
+            g_vp = VP_PROFILES;
+            for (int i = 0; i < used; i++)   /* the cursor on the current profile */
+                if (l_profiles[i].arg == gta2_prof_current())
+                    g_cur = i;
+            g_top = g_cur >= VISIBLE ? g_cur - VISIBLE + 1 : 0;
+        }
+    }
+    wr_wr32(FE_SOUND, SND_SELECT);
+}
+
+/* the PLAY line with this action (the cursor back on it) */
+static int play_line_of(int act)
+{
+    for (int i = 0; i < g_pages[VP_PLAY].n; i++)
+        if (l_play[i].arg == act)
+            return i;
+    return 0;
+}
+
+/* the main menu line with this action (the cursor back on the line that led to a page), else 0 */
+static int main_line_of(uint32_t f, uint16_t act)
+{
+    for (int i = 0; i < g_main_n && i < 8; i++)
+        if (wr_rd16(f + 0x126 + (uint32_t)i * 0x82 + 0x80) == act)
+            return i;
+    return 0;
+}
+
 /* Called by the game's frontend build (every frontend construction). */
 void gta2_menu_frontend_built(uint32_t f)
 {
     if (!f)
         return;
     build_cheat_page();
+    gta2_menu_apply_cheats();   /* the current profile's own cheats (its slot is known by now) */
     /* main menu OPTIONS (page 0, item 1): the Manager launch -> page 12 */
     if (wr_rd16(f + 0x228) == 0x101) {
         wr_wr16(f + 0x228, PORT_PAGE);
@@ -802,28 +1135,7 @@ void gta2_menu_frontend_built(uint32_t f)
     }
     if (wr_rd16(f + 0x2AA) == 0x102 || wr_rd16(f + 0x2AA) == 9)   /* item 2: QUIT (credits, then quit) */
         set_item_text(f + 0x230, "EXIT GAME");
-    /* LOAD GAME under PLAY (save anywhere, issue #6; maintainer 2026-11-28: a new line in the start menu), only
-     * when this profile has a save-anywhere save: items 1, 2 move down, the new item 1 is PLAY's copy with its own
-     * text and the do-nothing action 0x10C (Enter on it is taken in gta2_menu_input). Page 0: u16 count at fe+0x122,
-     * item i at fe+0x126 + i*0x82 (+4 y, +6 text, +0x80 action), cursor markers at fe+0xCAC + 6*i (x, y, visible). */
-    if (wr_rd16(f + 0x122) == 3 && !wr_rd32(0x00673E2Cu) && opt_get(OPT_SAVE_ANYWHERE) && gta2_saveany_any()) {
-        uint32_t it = f + 0x126, mk = f + 0xCAC;
-        memmove(wr_ptr(it + 3 * 0x82), wr_ptr(it + 2 * 0x82), 0x82);
-        memmove(wr_ptr(it + 2 * 0x82), wr_ptr(it + 1 * 0x82), 0x82);
-        memcpy(wr_ptr(it + 1 * 0x82), wr_ptr(it), 0x82);
-        set_item_text(it + 0x82 + 6, "LOAD GAME");
-        wr_wr16(it + 0x82 + 0x80, 0x10C);
-        for (uint32_t i = 0; i < 4; i++) {
-            uint16_t y = (uint16_t)(250 + 20 * i);
-            wr_wr16(it + i * 0x82 + 4, y);
-            wr_wr16(mk + 6 * i, 280);
-            wr_wr16(mk + 6 * i + 2, (uint16_t)(y + 8));
-            wr_wr8(mk + 6 * i + 4, 1);
-        }
-        wr_wr16(f + 0x122, 4);
-    }
-    if (wr_rd16(f + 0x122) == 3 || wr_rd16(f + 0x122) == 4)
-        g_main_n = wr_rd16(f + 0x122);
+    build_main(f);
     prepare_page(f);
 }
 
@@ -883,6 +1195,11 @@ static int g_post_cursor = -1, g_post_quit;
 
 /* where the menu is shown: the frontend's page 12, or over the paused game */
 static int g_pause_open;
+static int is_confirm(int vp) { return vp == VP_QUITPROG || vp == VP_QUIT || vp == VP_RESTART; }   /* not VP_EXIT / VP_DELPROF: the main menu's pages keep the old look (maintainer 2026-12-05) */   /* EXIT GAME?: the box in the middle */
+static int g_map_direct;
+static int g_prof_direct;
+static int g_rename_req;   /* F2 pressed this step (frontend): RENAME on the LOAD GAME list (maintainer 2026-12-05) */
+static const char *g_north_key = "HOME";   /* the keyboard's key shown for the Y hint (F2 on the LOAD GAME list) */   /* RENAME / DELETE started on the LOAD GAME list: back to the list afterwards */   /* the MAP page was opened by OPEN MAP (not from the pause menu) */
 static int g_after_quit;   /* 1: land on the main menu, 2: restart the area (page 11 REPLAY), 3: exit */
 
 #define FN_PAUSE      0x0045A6E0u   /* thiscall game: state 2 (single player) */
@@ -901,6 +1218,7 @@ static void pause_close(X86Ctx *ctx, int resume)
 }
 
 int gta2_pause_open(void) { return g_pause_open; }
+int gta2_pause_map_open(void) { return g_pause_open && g_vp == VP_MAP; }
 
 /* After the game's own input step (it rewrites the result and the cursor). */
 void gta2_menu_after_input(void)
@@ -938,11 +1256,38 @@ static void go_back(X86Ctx *ctx, uint32_t f)
         pause_close(ctx, 1);
         return;
     }
+    if ((g_vp == VP_RENAME || g_vp == VP_DELPROF) && g_prof_direct) {   /* started on the LOAD GAME list: back there */
+        g_prof_direct = 0;
+        g_name_editing = 0;
+        build_profiles_page();
+        g_vp = VP_PROFILES;
+        g_cur = g_cur_of[VP_PROFILES];
+        g_top = g_cur >= VISIBLE ? g_cur - VISIBLE + 1 : 0;
+        return;
+    }
+    if (g_vp == VP_PROFILE && g_profile_from_list) {   /* a profile's page: back to the profiles */
+        build_profiles_page();
+        g_vp = VP_PROFILES;
+        g_cur = g_cur_of[VP_PROFILES];
+        g_top = 0;
+        return;
+    }
     if (parent < 0) {   /* leave to the main menu, cursor on the line that led here */
         uint32_t a = 0;
+        build_main(f);
         call_this(ctx, FN_GOTO_PAGE, f, 1, &a);
-        g_post_cursor = g_vp == VP_EXIT ? g_main_n - 1 : 1;   /* set after the game's input step (LOAD GAME: 1) */
+        g_name_editing = 0;
+        /* set after the game's input step: the line that led here */
+        g_post_cursor = g_vp == VP_EXIT ? g_main_n - 1
+                      : g_vp == VP_MP || g_vp == VP_MPLOBBY ? main_line_of(f, ACT_MAIN_MP)
+                      : g_vp == VP_PLAY || g_vp == VP_LOADSLOTS ? main_line_of(f, ACT_MAIN_PLAY)
+                      : main_line_of(f, PORT_PAGE);
         return;
+    }
+    g_name_editing = 0;
+    if (parent == VP_PLAY) {   /* RESUME GAME comes and goes with the saves; the cursor on the line that led here */
+        build_play_page();
+        g_cur_of[VP_PLAY] = play_line_of(g_vp == VP_NEWGAME ? ACT_PLAY_NEW : ACT_PLAY_LOAD);
     }
     g_vp = parent;
     g_cur = g_cur_of[parent];
@@ -1006,6 +1351,10 @@ static void change(X86Ctx *ctx, const mline *l, int d)
         break;
     }
     case L_CHEAT: cheat_set(l->arg, !cheat_on(l->arg)); break;
+    case L_MP:
+        if (gta2_mp_line_change(l->arg, d))
+            wr_wr32(FE_SOUND, SND_VALUE);
+        break;
     case L_PADVIEW: g_pv_car = !g_pv_car; break;
     case L_MTSRC: {
         int n = gta2_mixtape_album_count();
@@ -1156,9 +1505,46 @@ static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int 
             return;
         g_wait_hold = 0;
     }
+    if (gta2_mp_editing()) {   /* MULTIPLAYER: a name / code being typed takes every key */
+        g_clear_req = 0;
+        osk_filter(gta2_mp_edit_kind() == 2 ? GTA2_OSK_CODE : GTA2_OSK_NAME, &left, &right, &up, &down, &enter,
+                   defaults, gta2_mp_edit_inject);
+        gta2_mp_edit_step((const uint8_t *)wr_ptr(f + 8), left, right, up, down, enter, esc);
+        if (enter || esc)
+            wr_wr32(FE_SOUND, SND_SELECT);
+        return;
+    }
+    if (esc && g_vp == VP_MPLOBBY) {   /* B / Esc in a game's lobby: leave it */
+        gta2_mp_back();
+        wr_wr32(FE_SOUND, SND_BACK);
+        return;
+    }
+    if (esc && g_vp == VP_MP)   /* a join still under way ends too; then back to the main menu */
+        gta2_mp_back();
     const mpage *pg = &g_pages[g_vp];
     const mline *l = &pg->l[g_cur];
     /* Square / X (pad) or Delete / Backspace (keyboard) on a CUSTOM MAPPING line: on no button (maintainer 2026-12-05) */
+    /* LOAD GAME: Y / F2 (Home too) renames the profile under the cursor, Square / Delete deletes it - without its page
+     * (maintainer 2026-12-05) */
+    int rename_req = g_rename_req;
+    g_rename_req = 0;
+    if ((g_clear_req || defaults || rename_req) && g_vp == VP_PROFILES && g_cur >= 0 && g_cur < pg->n &&
+        l->kind == L_PROF) {
+        int del = g_clear_req;
+        g_clear_req = 0;
+        g_prof_slot = l->arg;
+        gta2_prof_name(g_prof_slot, g_prof_title, sizeof g_prof_title);
+        g_cur_of[VP_PROFILES] = g_cur;
+        g_prof_direct = 1;
+        g_vp = del ? VP_DELPROF : VP_RENAME;
+        g_cur = g_top = 0;   /* DELETE: NO first */
+        if (!del) {
+            snprintf(g_name_buf, sizeof g_name_buf, "%s", g_prof_title);
+            g_name_editing = 1;
+        }
+        wr_wr32(FE_SOUND, SND_SELECT);
+        return;
+    }
     if (g_clear_req) {
         g_clear_req = 0;
         if (g_cur >= 0 && g_cur < pg->n && l->kind == L_BIND) {
@@ -1190,6 +1576,9 @@ static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int 
         go_back(ctx, f);
     } else if (defaults) {
         page_defaults(ctx);
+    } else if ((left || right) && is_confirm(g_vp)) {   /* EXIT GAME?: YES on the left, NO on the right */
+        g_cur = left ? 1 : 0;   /* lines: 0 NO, 1 YES */
+        wr_wr32(FE_SOUND, right ? SND_DOWN : SND_UP);
     } else if (up || down) {
         int tries = pg->n;
         do   /* past headings and empty lines */
@@ -1263,6 +1652,81 @@ static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int 
             } else {
                 wr_wr32(FE_SOUND, SND_BACK);
             }
+        } else if (l->kind == L_ACTION && (l->arg == ACT_PLAY_RESUME || l->arg == ACT_PLAY_NEW ||
+                                           l->arg == ACT_PLAY_LOAD || l->arg == ACT_PLAY_SCORES)) {
+            play_enter(ctx, f, l->arg);
+        } else if (l->kind == L_PROF) {   /* LOAD GAME > a profile: its page */
+            g_cur_of[VP_PROFILES] = g_cur;
+            build_profile_page(ctx, f, l->arg);
+            g_profile_from_list = 1;
+            g_vp = VP_PROFILE;
+            g_cur = 1;
+            g_top = 0;
+            wr_wr32(FE_SOUND, SND_SELECT);
+        } else if (l->kind == L_AREA) {   /* the game starts there (the profile is the current one already) */
+            gta2_prof_start(ctx, f, l->arg >> 4, l->arg & 15);
+            wr_wr32(FE_SOUND, SND_SELECT);
+        } else if (l->kind == L_CHURCH) {
+            wr_wr32(FE_SOUND, gta2_prof_load_church(ctx, f) ? SND_SELECT : SND_BACK);
+        } else if (l->kind == L_NAMEEDIT) {
+            g_name_editing = g_vp != VP_NEWGAME || g_prof_slot >= 0;
+            wr_wr32(FE_SOUND, SND_SELECT);
+        } else if (l->kind == L_ACTION && l->arg == ACT_NEW_START) {   /* NEW GAME: the name, the slot, Downtown */
+            if (g_prof_slot < 0 || !g_name_buf[0]) {
+                g_cur = 0;
+                g_name_editing = g_prof_slot >= 0;
+                wr_wr32(FE_SOUND, SND_BACK);
+            } else {
+                gta2_prof_rename(ctx, f, g_prof_slot, g_name_buf);
+                gta2_prof_start(ctx, f, 0, 0);
+                wr_wr32(FE_SOUND, SND_SELECT);
+            }
+        } else if (l->kind == L_ACTION && l->arg == ACT_RENAME) {
+            g_cur_of[VP_PROFILE] = g_cur;
+            snprintf(g_name_buf, sizeof g_name_buf, "%s", g_prof_title);
+            g_vp = VP_RENAME;
+            g_cur = g_top = 0;
+            g_name_editing = 1;
+            wr_wr32(FE_SOUND, SND_SELECT);
+        } else if (l->kind == L_ACTION && l->arg == ACT_RENAME_DONE && g_prof_direct) {   /* back to the list */
+            if (g_name_buf[0])
+                gta2_prof_rename(ctx, f, g_prof_slot, g_name_buf);
+            g_prof_direct = 0;
+            build_profiles_page();
+            g_vp = VP_PROFILES;
+            g_cur = g_cur_of[VP_PROFILES];
+            g_top = g_cur >= VISIBLE ? g_cur - VISIBLE + 1 : 0;
+            wr_wr32(FE_SOUND, g_name_buf[0] ? SND_SELECT : SND_BACK);
+        } else if (l->kind == L_ACTION && l->arg == ACT_RENAME_DONE) {
+            if (g_name_buf[0])
+                gta2_prof_rename(ctx, f, g_prof_slot, g_name_buf);
+            build_profile_page(ctx, f, g_prof_slot);
+            g_vp = VP_PROFILE;
+            g_cur = g_cur_of[VP_PROFILE];
+            g_top = g_cur >= VISIBLE ? g_cur - VISIBLE + 1 : 0;
+            wr_wr32(FE_SOUND, g_name_buf[0] ? SND_SELECT : SND_BACK);
+        } else if (l->kind == L_ACTION && l->arg == ACT_DELETE) {
+            g_cur_of[VP_PROFILE] = g_cur;
+            g_vp = VP_DELPROF;
+            g_cur = g_top = 0;   /* NO first */
+            wr_wr32(FE_SOUND, SND_SELECT);
+        } else if (l->kind == L_ACTION && l->arg == ACT_DELETE_YES) {   /* back to the profiles, or the main menu */
+            g_prof_direct = 0;
+            gta2_prof_delete(ctx, f, g_prof_slot);
+            int used = build_profiles_page();
+            for (int s = 0; s < GTA2_PROFILES; s++)   /* the current profile: one that is still there */
+                if (gta2_prof_used(s)) {
+                    gta2_prof_select(ctx, f, s);
+                    break;
+                }
+            if (used) {
+                g_vp = VP_PROFILES;
+                g_cur = g_top = 0;
+                wr_wr32(FE_SOUND, SND_BACK);
+            } else {
+                g_vp = VP_PROFILES;
+                go_back(ctx, f);
+            }
         } else if (l->kind == L_SLOTLOAD) {   /* an empty slot does nothing */
             if (gta2_saveany_load(ctx, f, l->arg))
                 wr_wr32(FE_SOUND, SND_SELECT);
@@ -1296,6 +1760,12 @@ static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int 
         } else if (l->kind == L_ACTION && l->arg == ACT_UNLOCK_AREAS) {
             call_this(ctx, FN_UNLOCK_ALL, wr_rd32(PROFILES_PTR), 0, NULL);
             wr_wr32(FE_SOUND, 9);   /* the game's "cheat accepted" sound */
+        } else if (l->kind == L_MP) {
+            int r = gta2_mp_line_enter(l->arg);
+            if (!r && (l->arg == MPL_MAP || l->arg == MPL_TYPE || l->arg == MPL_SPEED || l->arg == MPL_COPS ||
+                       l->arg == MPL_LIMIT || l->arg == MPL_TIME))
+                r = gta2_mp_line_change(l->arg, 1);
+            wr_wr32(FE_SOUND, r ? SND_SELECT : SND_BACK);
         } else {
             change(ctx, l, 1);
         }
@@ -1316,7 +1786,12 @@ static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int 
         g_top = g_cur;
     if (g_cur >= g_top + VISIBLE)
         g_top = g_cur - VISIBLE + 1;
+    /* headings right above the cursor come into view with it (the cursor passes over them: back at the top the
+     * first heading stayed hidden - maintainer 2026-12-05, a profile's START AN AREA) */
+    while (g_top > 0 && g_top - 1 < pg->n && pg->l[g_top - 1].kind == L_HEAD && g_cur - (g_top - 1) < VISIBLE)
+        g_top--;
 }
+
 
 /* The game's menu input step (sub_004597C0): on page 12 the port takes every
  * key; returns 1 when it did (the caller then runs the original with all
@@ -1329,6 +1804,16 @@ int gta2_menu_input(X86Ctx *ctx)
         return 0;
     g_gta2_fe_bg = wr_rd8(f + FE_BG);
     uint16_t page = wr_rd16(f + FE_PAGE);
+    /* typing a name: the keyboard is letters, not the KEYBOARD MODERN controller (maintainer 2026-12-05: K confirmed,
+     * J deleted, L went back - a name ended after three letters) */
+    wr_pad_keyboard_as_pad(opt_get(OPT_KEY_SCHEME) == 1 && !(menu_typing(f) && g_wait < 0));   /* binding: stays */
+    {   /* K confirms too (maintainer 2026-12-05: Return is the pause key in play), in the game's pages and ours */
+        static uint8_t kprev;
+        uint8_t k = wr_rd8(f + 8 + KEY_K) & 0x80;
+        if (k && !kprev && !menu_typing(f))
+            wr_wr8(f + FE_EDGE + 4, 1);
+        kprev = k;
+    }
     if (getenv("WR_MENU_LOG")) {
         static int n;
         uint32_t e = wr_rd32(f + FE_EDGE) | wr_rd32(f + FE_EDGE + 4);
@@ -1336,36 +1821,56 @@ int gta2_menu_input(X86Ctx *ctx)
             wr_log("menu: page %u edges %08X %08X", page, wr_rd32(f + FE_EDGE), wr_rd32(f + FE_EDGE + 4));
     }
     uint16_t n0 = page == 0 ? wr_rd16(f + 0x122) : 0;
-    if (n0 == 4 && wr_rd8(f + FE_EDGE + 4) && wr_rd16(f + FE_PAGES + 0xBC6) == 1) {   /* Enter on LOAD GAME: the slots */
+    uint16_t act0 = 0;   /* the main menu line's action under the cursor */
+    if (n0 >= 3 && n0 <= 8 && wr_rd16(f + FE_PAGES + 0xBC6) < n0)
+        act0 =wr_rd16(f + 0x126 + wr_rd16(f + FE_PAGES + 0xBC6) * 0x82u + 0x80);
+    int mp_auto = n0 >= 3 && gta2_mp_auto_pending();   /* tests: GTA2_MP_AUTO */
+    if ((act0 == 0x10D && wr_rd8(f + FE_EDGE + 4)) || mp_auto) {   /* Enter on MULTIPLAYER (M9.3) */
+        if (getenv("WR_MENU_LOG"))
+            wr_log("menu: main menu %u lines, MULTIPLAYER action at line %d", n0, main_line_of(f, ACT_MAIN_MP));
         wr_wr8(f + FE_EDGE + 4, 0);
         uint32_t a = PORT_PAGE;
         call_this(ctx, FN_GOTO_PAGE, f, 1, &a);
         lang_init();
-        g_vp = VP_LOADSLOTS;
+        gta2_mp_open();
+        gta2_mpui_open();
+        g_vp = VP_MP;
         g_cur = g_top = 0;
-        for (int s = 0; s <= GTA2_SAVE_SLOTS; s++)   /* the cursor on the first used slot */
-            if (gta2_saveany_slot_used(s)) {
-                g_cur = s;
-                break;
-            }
+        g_last_page = PORT_PAGE;
+        wr_wr32(FE_SOUND, SND_SELECT);
+        if (mp_auto)
+            gta2_mp_auto_run();
+        return 1;
+    }
+    if (page == 1 && g_main_have && !wr_rd32(0x00673E2Cu)) {   /* the game's PLAY page is not used: its way back (from
+                                                                   * HIGH SCORES) lands on our PLAY, on HIGH SCORES */
+        uint32_t a = PORT_PAGE;
+        call_this(ctx, FN_GOTO_PAGE, f, 1, &a);
+        for (int i = 0; i < 7; i++)
+            wr_wr8(f + FE_EDGE + i, 0);
+        lang_init();
+        build_play_page();
+        g_vp = VP_PLAY;
+        g_cur = play_line_of(ACT_PLAY_SCORES);
+        g_top = 0;
+        g_last_page = PORT_PAGE;
+        if (getenv("WR_MENU_LOG"))
+            wr_log("menu: the game's PLAY page reached, back to our PLAY");
+        return 1;
+    }
+    if (n0 && act0 == ACT_MAIN_PLAY && wr_rd8(f + FE_EDGE + 4)) {   /* Enter on PLAY: its page */
+        wr_wr8(f + FE_EDGE + 4, 0);
+        uint32_t a = PORT_PAGE;
+        call_this(ctx, FN_GOTO_PAGE, f, 1, &a);
+        lang_init();
+        build_play_page();
+        g_vp = VP_PLAY;
+        g_cur = g_top = 0;
         g_last_page = PORT_PAGE;
         wr_wr32(FE_SOUND, SND_SELECT);
         return 1;
     }
-    if (page == 1 && wr_rd8(f + FE_EDGE + 4)) {   /* PLAY page: Enter on RESUME SAVED STATUS (action 0x104) */
-        uint32_t pg1 = f + FE_PAGES + PAGE_SIZE;
-        uint16_t cur = wr_rd16(pg1 + 0xBC6);
-        int s = cur < wr_rd16(pg1) && wr_rd16(pg1 + 4 + cur * 0x82u + 0x80) == 0x104 ? gta2_saveany_newest() : -1;
-        if (getenv("WR_MENU_LOG"))
-            wr_log("menu: play page enter, line %u of %u, action %04X, newest slot %d", cur, wr_rd16(pg1),
-                   cur < 16 ? wr_rd16(pg1 + 4 + cur * 0x82u + 0x80) : 0, s);
-        if (s >= 0) {   /* a slot is newer than the church save: that one (the newest save, whatever made it) */
-            wr_wr8(f + FE_EDGE + 4, 0);
-            wr_wr32(FE_SOUND, gta2_saveany_load(ctx, f, s) ? SND_SELECT : SND_BACK);
-            return 1;
-        }
-    }
-    if (n0 == 3 || n0 == 4) {   /* main menu: Esc, or Enter on EXIT GAME (the last line; 4 with LOAD GAME) */
+    if (n0 >= 3 && n0 <= 8) {   /* main menu: Esc, or Enter on EXIT GAME (the last line) */
         int esc0 = wr_rd8(f + FE_EDGE + 5);
         int exit0 = wr_rd8(f + FE_EDGE + 4) && wr_rd16(f + FE_PAGES + 0xBC6) == n0 - 1;
         if (esc0 || exit0) {
@@ -1431,6 +1936,39 @@ int gta2_menu_input(X86Ctx *ctx)
     uint8_t del = (wr_rd8(f + 8 + 0xD3) | wr_rd8(f + 8 + 0x0E)) & 0x80;   /* Delete / Backspace (pad Square) */
     g_clear_req = del && !del_prev;
     del_prev = del;
+    static uint8_t f2_prev;
+    uint8_t f2 = wr_rd8(f + 8 + 0x3C) & 0x80;   /* F2: RENAME on the LOAD GAME list */
+    g_rename_req = f2 && !f2_prev;
+    f2_prev = f2;
+    if (g_name_editing && (g_vp == VP_NEWGAME || g_vp == VP_RENAME)) {   /* the name being typed takes every key */
+        g_clear_req = 0;
+        g_rename_req = 0;
+        osk_filter(GTA2_OSK_NAME, &left, &right, &up, &down, &enter, defaults, name_inject);
+        int r = name_edit_step((const uint8_t *)wr_ptr(f + 8), left, right, up, down, enter, esc);
+        if (r > 0) {   /* Enter: on to START / DONE */
+            g_name_editing = 0;
+            g_cur = 1;
+            wr_wr32(FE_SOUND, g_name_buf[0] ? SND_SELECT : SND_BACK);
+        } else if (r < 0) {
+            g_name_editing = 0;
+            go_back(ctx, f);
+        }
+        return 1;
+    }
+    if (g_vp == VP_MP || g_vp == VP_MPLOBBY) {   /* the MULTIPLAYER screens take every key (gta2_mpui.c) */
+        int clear = g_clear_req;
+        g_clear_req = 0;
+        g_rename_req = 0;
+        if (gta2_mp_editing())
+            osk_filter(gta2_mp_edit_kind() == 2 ? GTA2_OSK_CODE : GTA2_OSK_NAME, &left, &right, &up, &down, &enter,
+                       defaults, gta2_mp_edit_inject);
+        if (!poll_wait(ctx) && gta2_mpui_input(ctx, (const uint8_t *)wr_ptr(f + 8), left, right, up, down, enter,
+                                               esc, clear)) {
+            g_vp = VP_MP;
+            go_back(ctx, f);
+        }
+        return 1;
+    }
     menu_keys(ctx, f, left, right, up, down, enter, esc, defaults);
     return 1;
 }
@@ -1626,6 +2164,8 @@ static int hint_device(void)
     int key = 0;
     for (int i = 4; ks && i < nk && !key; i++)   /* 4: SDL_SCANCODE_A, the first real one */
         key = ks[i];
+    if (dev < 0 && getenv("WR_INPUT") && *getenv("WR_INPUT"))   /* a scripted test run types on the keyboard: no OSK */
+        dev = HD_KEYS;
     if (key)
         dev = HD_KEYS;
     else if (wr_pad_controls() || dev < 0) {
@@ -1636,8 +2176,55 @@ static int hint_device(void)
     return dev;
 }
 
+/* ---- the on-screen keyboard (gta2_osk.c): a name / the join code typed with a controller (maintainer 2026-12-05) -
+ * A types the key, Square deletes (as before), Y finishes, B goes back; the key hints show them. A real key typed
+ * hides it again. */
+int gta2_menu_osk_visible(void)
+{
+    return (g_name_editing || gta2_mp_editing()) && hint_device() != HD_KEYS;
+}
+
+static void osk_filter(int mode, int *left, int *right, int *up, int *down, int *enter, int done,
+                       void (*inject)(char))
+{
+    static int was;
+    int vis = gta2_menu_osk_visible();
+    if (vis && !was)
+        gta2_osk_reset();
+    was = vis;
+    if (!vis)
+        return;
+    char k = gta2_osk_step(mode, *up, *down, *left, *right, *enter);
+    if (*up || *down || *left || *right)
+        wr_wr32(FE_SOUND, *down || *right ? SND_DOWN : SND_UP);
+    *left = *right = *up = *down = *enter = 0;
+    if (k)
+        inject(k);
+    if (done)
+        *enter = 1;
+}
+
+typedef struct { X86Ctx *ctx; uint16_t font, hi; uint32_t sc; } osk_menu_ctx;
+
+static void osk_menu_text(void *u, const char *s, float cx, float cy, int hi, int off)
+{
+    osk_menu_ctx *m = (osk_menu_ctx *)u;
+    if (off)
+        return;   /* '.' / ':' in a name: an empty key */
+    int w = text_w(m->ctx, s, m->font, m->sc), th = text_w(m->ctx, "M", m->font, m->sc);
+    put_text(m->ctx, s, (int)(cx - w / 2.0f), (int)(cy - th * 0.55f), hi ? m->hi : m->font, m->sc);
+}
+
+static void osk_draw_menu(X86Ctx *ctx, uint32_t f)
+{
+    osk_menu_ctx m = { ctx, wr_rd16(f + FE_FONT), wr_rd16(FONT_HILITE), 0x2800u };
+    float x = 284, y = 300, w = 337, kh = 24;   /* the port pages' line column (X_LABEL 290 .. X_RIGHT 615) */
+    gbh_port_rect(x - 6, y - 6, w + 12, kh * GTA2_OSK_ROWS + 12, 0xC0000000u);
+    gta2_osk_draw(GTA2_OSK_NAME, x, y, w, kh, osk_menu_text, gbh_port_rect, &m, 0x20FFFFFFu, 0x60FFFFFFu);
+}
+
 /* the keyboard's four (SDL's names): CONFIRM, BACK, CLEAR, DEFAULT */
-static const char *const k_hint_key[4] = { "RETURN", "ESCAPE", "DELETE", "HOME" };
+static const char *k_hint_key[4] = { "RETURN", "ESCAPE", "DELETE", "HOME" };   /* K confirms too, not shown (12-05) */
 
 /* one symbol's room in the line (th = the text's height) */
 static float hint_sym_w(float th) { return th * SYM_D * SYM_W; }
@@ -1645,13 +2232,14 @@ static float hint_sym_w(float th) { return th * SYM_D * SYM_W; }
 /* one symbol with its middle at (cx, cy); b = WR_PAD_SOUTH .. NORTH */
 static void hint_sym(int dev, int b, float cx, float cy, float th)
 {
-    int cell = dev == HD_KEYS ? pr_key_cell(k_hint_key[b]) : pr_pad_cell(dev, b);
+    int cell = dev == HD_KEYS ? pr_key_cell(b == HB_NORTH ? g_north_key : k_hint_key[b]) : pr_pad_cell(dev, b);
     if (cell >= 0)
         pr_draw(cell, cx, cy, th * SYM_D);
 }
 
 /* the two lines in a W x H space; label[b] NULL = that one not shown (line 2 only when CLEAR or DEFAULT is) */
-static void draw_hints(X86Ctx *ctx, float W, float H, uint16_t font, uint32_t sc, const char *const label[4])
+static void draw_hints(X86Ctx *ctx, float W, float H, uint16_t font, uint32_t sc, const char *const label[4],
+                       int tight)
 {
     if (!pr_ready())
         return;
@@ -1662,7 +2250,8 @@ static void draw_hints(X86Ctx *ctx, float W, float H, uint16_t font, uint32_t sc
     if (th < 4)
         return;
     int two = label[HB_WEST] || label[HB_NORTH];
-    float gap = th * 0.5f, colgap = th * 1.6f, rowh = th * 1.9f, margin = th * 1.0f;
+    /* tight: the MULTIPLAYER screens' corner, both rows below their panels (maintainer 2026-12-05) */
+    float gap = th * 0.5f, colgap = th * 1.6f, rowh = th * (tight ? 1.55f : 1.9f), margin = th * (tight ? 0.45f : 1.0f);
     float symw[2] = { 0, 0 }, txtw[2] = { 0, 0 };
     for (int b = 0; b < 4; b++) {
         if (!label[b])
@@ -1675,8 +2264,7 @@ static void draw_hints(X86Ctx *ctx, float W, float H, uint16_t font, uint32_t sc
     float total = colw[0] + (colw[0] > 0 && colw[1] > 0 ? colgap : 0) + colw[1];
     float x0 = W - margin - total, ybot = H - margin - rowh / 2;
     float ytop = two ? ybot - rowh : ybot;
-    gbh_port_rect(x0 - th * 0.6f, ytop - rowh / 2 - th * 0.1f, total + th * 1.2f, (ybot - ytop) + rowh + th * 0.2f,
-                  0x90000000u);
+    (void)ytop;   /* keys and text only, no box behind them (maintainer 2026-12-05) */
     for (int b = 0; b < 4; b++) {
         if (!label[b])
             continue;
@@ -1808,8 +2396,19 @@ static void page_hints(const char *label[4])
     label[HB_SOUTH] = "CONFIRM";
     label[HB_EAST] = "BACK";
     label[HB_WEST] = label[HB_NORTH] = NULL;
+    g_north_key = "HOME";
     if (g_vp == VP_MAP) {
         label[HB_SOUTH] = "SET MARKER";
+        return;
+    }
+    if (g_name_editing) {   /* typing a name: Backspace / Delete / Square remove the last letter */
+        label[HB_WEST] = "DELETE";
+        return;
+    }
+    if (g_vp == VP_PROFILES && g_pages[VP_PROFILES].n && g_pages[VP_PROFILES].l[0].kind == L_PROF) {
+        label[HB_NORTH] = "RENAME";
+        label[HB_WEST] = "DELETE";
+        g_north_key = "F2";
         return;
     }
     const mpage *pg = &g_pages[g_vp];
@@ -1858,6 +2457,31 @@ static void name_entry_panel(X86Ctx *ctx, uint32_t f)
 #endif
 }
 
+/* EXIT GAME? (maintainer 2026-12-05): a box in the middle of the screen, the question above, YES left and NO right */
+static void draw_confirm(X86Ctx *ctx, int sw, int sh, uint16_t font, uint16_t hi, uint32_t tsc, uint32_t sc,
+                         uint32_t hsc)
+{
+    const mpage *pg = &g_pages[g_vp];
+    int bw = sw * 45 / 100, bh = sh * 26 / 100;
+    if (bw < 300)
+        bw = 300;
+    int bx = (sw - bw) / 2, by = (sh - bh) / 2;
+    if (opt_get(OPT_PAUSE_BACK) == 0)   /* the panel as PAUSE BACKGROUND says: DARK a box, CLEAR none (maintainer 12-05) */
+        gbh_port_rect((float)bx, (float)by, (float)bw, (float)bh, 0xC0201410u);
+    int tw = text_w(ctx, pg->title, hi, tsc);
+    if (tw > bw - 20 && tw > 0) {   /* a long question ("EXIT TO MAIN MENU?") smaller, inside the box */
+        tsc = (uint32_t)((uint64_t)tsc * (uint32_t)(bw - 20) / (uint32_t)tw);
+        tw = text_w(ctx, pg->title, hi, tsc);
+    }
+    put_text(ctx, pg->title, (sw - tw) / 2, by + bh / 5, hi, tsc);
+    for (int i = 0; i < pg->n && i < 2; i++) {
+        uint16_t fo = i == g_cur ? hi : font;
+        uint32_t s = i == g_cur ? hsc : sc;
+        int w = text_w(ctx, pg->l[i].label, fo, s), cx = sw / 2 + (i ? -1 : 1) * bw / 4;   /* line 1 YES left, line 0 NO right */
+        put_text(ctx, pg->l[i].label, cx - w / 2, by + bh * 3 / 5, fo, s);
+    }
+}
+
 static void menu_draw_page(X86Ctx *ctx, uint32_t f);
 void gta2_menu_draw(X86Ctx *ctx)
 {
@@ -1868,11 +2492,25 @@ void gta2_menu_draw(X86Ctx *ctx)
     int port = wr_rd16(f + FE_PAGE) == PORT_PAGE && g_last_page == PORT_PAGE;
     if (port)
         menu_draw_page(ctx, f);
+    if (port && g_name_editing && gta2_menu_osk_visible())
+        osk_draw_menu(ctx, f);
     /* KEY HINTS in every menu (maintainer 2026-12-05): the game's own pages CONFIRM / BACK, ours also CLEAR / DEFAULT */
     const char *label[4] = { "CONFIRM", "BACK", NULL, NULL };
-    if (port)
+    int mp = port && (g_vp == VP_MP || g_vp == VP_MPLOBBY);
+    if (mp)
+        gta2_mpui_hints(label);
+    else if (port)
         page_hints(label);
-    draw_hints(ctx, 556, 471, wr_rd16(f + FE_FONT), 0x2800u, label);   /* left of the Rockstar badge, its height */
+    if (port && gta2_menu_osk_visible()) {   /* the on-screen keyboard's buttons */
+        label[HB_SOUTH] = "SELECT";
+        label[HB_EAST] = "BACK";
+        label[HB_WEST] = "DELETE";
+        label[HB_NORTH] = "DONE";
+    }
+    if (mp)   /* the MULTIPLAYER screens: no Rockstar badge - in the bottom right corner (maintainer 2026-12-05) */
+        draw_hints(ctx, 640, 480, wr_rd16(f + FE_FONT), 0x2800u, label, 1);
+    else
+        draw_hints(ctx, 556, 471, wr_rd16(f + FE_FONT), 0x2800u, label, 0);   /* left of the Rockstar badge, its height */
 }
 
 static void menu_draw_page(X86Ctx *ctx, uint32_t f)
@@ -1882,8 +2520,16 @@ static void menu_draw_page(X86Ctx *ctx, uint32_t f)
     uint16_t font = wr_rd16(f + FE_FONT), hi = wr_rd16(FONT_HILITE);
     const mpage *pg = &g_pages[g_vp];
     int xl = X_LABEL, xr = X_RIGHT;
+    if (g_vp == VP_MP || g_vp == VP_MPLOBBY) {
+        gta2_mpui_draw(ctx);
+        return;
+    }
     if (g_vp == VP_PADVIEW) {
         draw_padview(ctx, 640, 480, font, hi, 0x2400u, 0x3000u);
+        return;
+    }
+    if (is_confirm(g_vp)) {
+        draw_confirm(ctx, 640, 480, font, hi, 0x4000, SCALE, SCALE);
         return;
     }
     if (g_vp == VP_SHADERS || g_vp == VP_SHBROWSE || g_vp == VP_SHPARAMS) {
@@ -1948,11 +2594,14 @@ static void menu_draw_page(X86Ctx *ctx, uint32_t f)
     sprint_bar_preview();
 }
 
-/* After the game read its Debug flags at start: the saved cheats. */
+/* After the game read its Debug flags at start, and whenever the profile changes: the profile's saved cheats */
 void gta2_menu_apply_cheats(void)
 {
-    for (int i = 0; i < N_CHEATS; i++)
-        wr_wr8(g_cheats[i].flag, (uint8_t)(wr_settings_get_int(g_cheats[i].key, g_cheats[i].def) != 0));
+    for (int i = 0; i < N_CHEATS; i++) {
+        char key[48];
+        cheat_key(i, key, sizeof key);
+        wr_wr8(g_cheats[i].flag, (uint8_t)(wr_settings_get_int(key, g_cheats[i].def) != 0));
+    }
 }
 
 /* ---- the pause menu over the game ----------------------------------------------------------- */
@@ -2022,8 +2671,8 @@ void gta2_pause_tick(X86Ctx *ctx)
     uint8_t st[256];
     wr_keys_dik_state(st);
 #define EDGE(k) ((st[k] & 0x80) && !(prev[k] & 0x80))
-    int esc = EDGE(0x01), enter = EDGE(0x1C), up = EDGE(0xC8), down = EDGE(0xD0), left = EDGE(0xCB),
-        right = EDGE(0xCD), home = EDGE(0xC7);
+    int esc = EDGE(0x01), enter = EDGE(0x1C) || (EDGE(KEY_K) && !menu_typing(0)), up = EDGE(0xC8), down = EDGE(0xD0),
+        left = EDGE(0xCB), right = EDGE(0xCD), home = EDGE(0xC7);   /* K confirms too (Return is the pause key) */
     g_clear_req = EDGE(0xD3) || EDGE(0x0E);   /* Delete / Backspace (pad Square): a CUSTOM MAPPING line on no button */
 #undef EDGE
     memcpy(prev, st, sizeof prev);
@@ -2059,8 +2708,18 @@ void gta2_pause_tick(X86Ctx *ctx)
             g_pages[VP_PAUSE].n = n;
         }
         g_wr_input_captured = 1;
-        g_vp = mapkey && !esc ? VP_MAP : VP_PAUSE;   /* BACK from it: the pause menu */
+        g_vp = mapkey && !esc ? VP_MAP : VP_PAUSE;
+        g_map_direct = g_vp == VP_MAP;   /* opened by OPEN MAP: B / Esc or OPEN MAP again go straight back to the game */
         g_cur = g_top = 0;
+        return;
+    }
+    /* OPEN MAP again on the MAP page closes it (from the pause menu's MAP line too); B / Esc on a map OPEN MAP opened
+     * goes back to the game, not through the pause menu (maintainer 2026-12-05: the key did not close it, and leaving
+     * showed the pause menu for a moment) */
+    if (g_vp == VP_MAP && (mapkey || (esc && g_map_direct))) {
+        g_map_direct = 0;
+        pause_close(ctx, 1);
+        wr_wr32(FE_SOUND, SND_BACK);
         return;
     }
     /* OWN WAYPOINT (maintainer 2026-12-04): on the MAP page the arrows / stick / d-pad move a cursor (faster the longer
@@ -2283,16 +2942,153 @@ static int pause_line(X86Ctx *ctx, int k, uint32_t *type, uint32_t *frame)
 #define P_FONT_SCALE 0x4000u   /* the look the maintainer chose (2026-11-26) */
 #define P_HI_SCALE   0x2000u   /* font 6 at half size = font 1's height */
 
+/* ---- the network game's quit prompt (maintainer 2026-12-05) -------------------------------------------------------
+ * sub_004C8710 draws quit1 / quit2 / quit3 ("Press the ENTER key to quit play." / "Press the ESC key to resume play.",
+ * every language with the words ENTER and ESC) while [[0x5EB4FC]+0x38]+0x78A is set. Lines 2 and 3 are taken from the
+ * game's drawer (sub_004C7280, gta2_manual.c) and drawn here: the language's own text with the key's symbol where ENTER
+ * / ESC stands - the keyboard's Return / Escape, or the pad's A / B (gta2_input.c gives those to the prompt). */
+static struct { uint32_t str; int32_t y; uint16_t font; int on; } g_qp[2];
+static uint32_t g_qp_empty;
+
+int gta2_quit_prompt_open(void)
+{
+    uint32_t a = wr_rd32(0x005EB4FCu);
+    if (!a || !wr_mem_valid(a + 0x38, 4))
+        return 0;
+    uint32_t b = wr_rd32(a + 0x38);
+    return b && wr_mem_valid(b + 0x78A, 1) && wr_rd8(b + 0x78A);
+}
+
+/* the game's drawer for line 2 (which 0) or 3 (1): an empty string back when it is drawn here */
+uint32_t gta2_quit_prompt_line(int which, uint32_t str, int32_t y, uint16_t font)
+{
+    if (which < 0 || which > 1 || !str || !pr_ready())
+        return str;
+    if (!g_qp_empty) {
+        g_qp_empty = wr_galloc(4);
+        wr_wr16(g_qp_empty, 0);
+    }
+    g_qp[which].str = str;
+    g_qp[which].y = y;
+    g_qp[which].font = font;
+    g_qp[which].on = 1;
+    return g_qp_empty;
+}
+
+/* u16 text (n characters) at screen (x, y) / its width, through the guest buffer */
+static int qp_put(X86Ctx *ctx, const uint16_t *s, int n, int x, int y, uint16_t font, uint32_t sc, int draw)
+{
+    if (!g_strbuf)
+        g_strbuf = wr_galloc(256);
+    if (n > 120)
+        n = 120;
+    for (int i = 0; i < n; i++)
+        wr_wr16(g_strbuf + 2 * (uint32_t)i, s[i]);
+    wr_wr16(g_strbuf + 2 * (uint32_t)n, 0);
+    if (!n)
+        return 0;
+    if (draw) {
+        uint32_t a[5] = { g_strbuf, (uint32_t)x << 14, (uint32_t)y << 14, font, sc };
+        wr_call_guest(ctx, FN_DRAW_TEXT, 5, a);
+        return 0;
+    }
+    uint32_t a[2] = { g_strbuf, font };
+    return (int)((uint64_t)wr_call_guest(ctx, FN_TEXT_W, 2, a) * sc >> 14);
+}
+
+static int qp_match(const uint16_t *s, int i, const char *w)
+{
+    for (int k = 0; w[k]; k++)
+        if (s[i + k] != (uint16_t)(unsigned char)w[k])
+            return 0;
+    return 1;
+}
+
+static void quit_prompt_draw(X86Ctx *ctx)
+{
+    uint32_t hud = wr_rd32(0x005E3CC4u);
+    uint32_t sc = hud && wr_mem_valid(hud + 0xA8, 4) ? wr_rd32(hud + 0xA8) : 0;
+    if (!sc)
+        sc = (uint32_t)(((uint64_t)g_gfx.h << 14) / 480);
+    int dev = hint_device();
+    for (int w = 0; w < 2; w++) {
+        if (!g_qp[w].on)
+            continue;
+        g_qp[w].on = 0;
+        uint16_t s[200];
+        int n = 0;
+        for (; n < 199; n++) {
+            s[n] = wr_rd16(g_qp[w].str + 2u * (uint32_t)n);
+            if (!s[n])
+                break;
+        }
+        s[n] = 0;
+        const char *tok = w ? "ESC" : "ENTER";
+        int tl = (int)strlen(tok), at = -1;
+        for (int i = 0; i + tl <= n && at < 0; i++)
+            if (qp_match(s, i, tok) && (i + tl == n || s[i + tl] < 'A' || s[i + tl] > 'Z'))
+                at = i;
+        int pre = at, post = at + tl;   /* English: "the ENTER key" -> the symbol alone */
+        if (at >= 4 && qp_match(s, at - 4, "the "))
+            pre = at - 4;
+        if (at >= 0 && post + 4 <= n && qp_match(s, post, " key"))
+            post += 4;
+        uint16_t font = g_qp[w].font;
+        int y = (int)(((int64_t)g_qp[w].y >> 14) * sc >> 14);
+        if (at < 0) {   /* no ENTER / ESC in this language's text: the text as it is, centred */
+            int tw = qp_put(ctx, s, n, 0, 0, font, sc, 0);
+            qp_put(ctx, s, n, ((int)g_gfx.w - tw) / 2, y, font, sc, 1);
+            continue;
+        }
+        float th = (float)text_w(ctx, "M", font, sc) * 1.1f, gap = th * 0.35f, symw = hint_sym_w(th);
+        int wpre = qp_put(ctx, s, pre, 0, 0, font, sc, 0), wpost = qp_put(ctx, s + post, n - post, 0, 0, font, sc, 0);
+        float total = (float)wpre + gap + symw + gap + (float)wpost, x0 = ((float)g_gfx.w - total) / 2;
+        qp_put(ctx, s, pre, (int)x0, y, font, sc, 1);
+        int cell = dev == HD_KEYS ? pr_key_cell(w ? "ESCAPE" : "RETURN") : pr_pad_cell(dev, w ? WR_PAD_EAST : WR_PAD_SOUTH);
+        if (cell >= 0)
+            pr_draw(cell, x0 + (float)wpre + gap + symw / 2, (float)y + th / 2.2f, th * SYM_D);
+        qp_put(ctx, s + post, n - post, (int)(x0 + (float)wpre + gap + symw + gap), y, font, sc, 1);
+    }
+}
+
 /* After the game drew its HUD (sub_004CA440, inside Begin/EndScene). */
 static void pause_draw_page(X86Ctx *ctx);
+/* OUT OF SYNC in a network game (gta2_mp.c): a box in the middle for a few seconds, then the game ends - as EXIT TO
+ * MAIN MENU; after a network game the port starts normally again */
+static void desync_step(X86Ctx *ctx)
+{
+    int st = gta2_mp_desync_state();
+    if (!st)
+        return;
+    static int ended;
+    if (st == 2 && !ended) {
+        ended = 1;
+        uint32_t g = gta2_game(), a2[2] = { 1, 2 };
+        if (g)
+            call_this(ctx, FN_END_GAME, g, 2, a2);
+        return;
+    }
+    if (!g_strbuf)   /* the pause menu may never have been open */
+        g_strbuf = wr_galloc(256);
+    int sw = (int)g_gfx.w, sh = (int)g_gfx.h;
+    float bw = (float)sw * 0.5f, bh = (float)sh * 0.2f, bx = ((float)sw - bw) / 2, by = ((float)sh - bh) / 2;
+    gbh_port_rect(bx, by, bw, bh, 0xC0201410u);
+    const char *t1 = "OUT OF SYNC", *t2 = "THE GAME ENDS";
+    int w1 = text_w(ctx, t1, P_HI, P_HI_SCALE), w2 = text_w(ctx, t2, P_FONT, P_FONT_SCALE);
+    put_text(ctx, t1, (sw - w1) / 2, (int)(by + bh * 0.2f), P_HI, P_HI_SCALE);
+    put_text(ctx, t2, (sw - w2) / 2, (int)(by + bh * 0.6f), P_FONT, P_FONT_SCALE);
+}
+
 void gta2_pause_draw(X86Ctx *ctx)
 {
+    quit_prompt_draw(ctx);
+    desync_step(ctx);
     if (!g_pause_open || g_gta2_test_grab > 0)   /* TAKE TEST PICTURE: the game's picture without the menu */
         return;
     pause_draw_page(ctx);
     const char *label[4];   /* KEY HINTS (maintainer 2026-12-05) */
     page_hints(label);
-    draw_hints(ctx, (float)g_gfx.w, (float)g_gfx.h, P_FONT, P_FONT_SCALE * 5 / 8, label);
+    draw_hints(ctx, (float)g_gfx.w, (float)g_gfx.h, P_FONT, P_FONT_SCALE * 5 / 8, label, 0);
 }
 
 static void pause_draw_page(X86Ctx *ctx)
@@ -2307,28 +3103,49 @@ static void pause_draw_page(X86Ctx *ctx)
     int pback = opt_get(OPT_PAUSE_BACK);   /* 0 DARK, 1 CLEAR (maintainer 2026-12-03; BORDER dropped) */
     if (pback == 0)
         gbh_port_rect(0, 0, (float)sw, (float)sh, 0xA0000000u);   /* dim the game */
+    if (is_confirm(g_vp)) {
+        draw_confirm(ctx, sw, sh, P_FONT, P_HI, 0x4000, P_FONT_SCALE, P_HI_SCALE);
+        return;
+    }
     if (g_vp == VP_MAP) {   /* PAUSE MAP: the district as big as the screen's height allows, the title above */
         /* the map on the left, the legend in the room to its right (maintainer 2026-11-27); 4:3 too */
         float s = (float)sh * 0.80f, y = (float)sh * 0.15f;
+        /* the game's lines (score ... tokens) under the legend: their place does not depend on the map's size, so
+         * the map's bottom edge goes level with the last line's foot (TOKENS COLLECTED, maintainer 2026-12-05) */
+        float ostep = (float)sh * 0.05f, od = (float)sh * 0.032f;
+        float gy0 = y + 10 - (float)sh * 0.06f + (float)(gta2_radar_legend_count() + 1) * ostep;
+        float lstep0 = ostep * 1.2f, room0 = (float)sh * 0.90f - gy0;
+        if (lstep0 * 7.0f > room0)
+            lstep0 = room0 / 7.0f;
+        float gfoot = gy0 + 6.0f * lstep0 - od * 0.6f + (float)sh * 0.024f;   /* the line's put y + the glyphs */
+        if (gfoot - y > (float)sh * 0.5f && gfoot - y < s)
+            s = gfoot - y;
         float lw = (float)sw * 0.26f;                       /* the legend's column */
         float x = ((float)sw - s - lw) / 2;
         if (!gta2_radar_draw_full(ctx, x, y, s)) {
             put_text(ctx, "NO MAP", (int)x, (int)y, P_FONT, P_FONT_SCALE);
         } else {
-            float lx = x + s + (float)sw * 0.03f, ly = y + 10, d = (float)sh * 0.032f, step = (float)sh * 0.05f;
+            /* the legend's first symbol level with the map's top, the game's last line with its bottom, all a little
+             * smaller (maintainer 2026-12-05: YOU stood above the map, TOKENS under it reached the key hints) */
+            float d = (float)sh * 0.028f, step = (float)sh * 0.047f;   /* the big symbols (power-up ... police) clear of each other */
+            float lx = x + s + (float)sw * 0.015f, ly = y + d / 2;   /* closer to the map (maintainer 2026-12-05) */
             const char *t;
             int n = 0;
             for (; (t = gta2_radar_legend(ctx, n, lx + d / 2, ly + (float)n * step, d)) != NULL; n++)
                 put_text(ctx, t, (int)(lx + d * 1.6f), (int)(ly + (float)n * step - d * 0.6f), P_FONT,
-                         P_FONT_SCALE * 5 / 8);
+                         P_FONT_SCALE * 9 / 16);
             /* the game's pause list (F6 / F7 step through it there), all of it at once: score, the gangs' jobs,
              * missions, secrets, bonuses with their symbols (maintainer 2026-12-03), a line's gap under the legend */
-            float gy = ly + (float)(n + 1) * step;
+            float gtop = ly + ((float)n + 0.5f) * step;   /* the lowest they may start: half a line under the legend */
             /* text only, from the legend's left edge (maintainer 2026-12-03: the symbols out, room for the words) */
             int colw = (int)((float)sw - lx - (float)sw * 0.01f);
             uint16_t gfont = wr_rd16(0x00672F24u);
-            /* seven lines in what is left of the screen's height under a long legend */
-            float lstep = step * 1.2f, room = (float)sh * 0.97f - gy;
+            /* the game's lines where and as they were before the legend got smaller (maintainer 2026-12-05: "den
+             * textblock wieder so wie er war"): a line's gap under the old legend's place, at most down to 90 % */
+            float gy = y + 10 - (float)sh * 0.06f + (float)(n + 1) * ostep;
+            if (gy < gtop)
+                gy = gtop;
+            float lstep = ostep * 1.2f, room = (float)sh * 0.90f - gy;
             if (lstep * 7.0f > room)
                 lstep = room / 7.0f;
             for (int k = 0; k < 7; k++) {
@@ -2339,11 +3156,11 @@ static void pause_draw_page(X86Ctx *ctx)
                 int tw = wtext_w(ctx, g_wbuf, gfont, tsc);
                 if (tw > colw && tw > 0)
                     tsc = (uint32_t)((uint64_t)tsc * (uint32_t)colw / (uint32_t)tw);
-                put_wtext(ctx, g_wbuf, (int)lx, (int)(gy - d * 0.6f), gfont, tsc);
+                put_wtext(ctx, g_wbuf, (int)lx, (int)(gy - od * 0.6f), gfont, tsc);
                 gy += lstep;
             }
         }
-        put_text(ctx, "MAP", (int)x, (int)((float)sh * 0.02f), P_HI, P_HI_SCALE * 2);   /* over it, above it */
+        /* no "MAP" title above it any more (maintainer 2026-12-05) */
         return;
     }
     const mpage *pg = &g_pages[g_vp];

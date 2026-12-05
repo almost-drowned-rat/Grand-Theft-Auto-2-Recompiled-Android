@@ -20,6 +20,7 @@ int  gta2_radar_waypoint_toggle(void);              /* A / Enter: set at the cur
 /* PAUSE MAP legend: the n-th line shown (only switched-on kinds), its label; the icon drawn centred at
  * (x, y), d wide. Returns NULL past the last line. */
 const char *gta2_radar_legend(X86Ctx *ctx, int n, float x, float y, float d);
+int gta2_radar_legend_count(void);
 
 /* NAVIGATION ARROWS: before the game draws its arrows (mgr = HUD+0x1F18). Returns 0xFFFFFFFF = draw none,
  * else a mask of arrows made invisible for this one draw; restore puts their visible byte back. */

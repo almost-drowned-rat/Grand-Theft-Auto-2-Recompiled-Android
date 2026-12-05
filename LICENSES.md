@@ -17,6 +17,8 @@
 - **The button and key symbols** of the menus (`src/gta2_prompts.h`, made by `tools/make_prompts.py`): Kenney's
   [Input Prompts](https://kenney.nl/assets/input-prompts) 1.5A, CC0 1.0 (public domain); the PlayStation ones
   recoloured to the PS1 look.
+- **The MULTIPLAYER screens' font** (`src/gta2_uifont_data.h`, made by `tools/make_ui_font.py`): Noto Sans Medium
+  and Bold, cut to Latin-1, SIL Open Font License 1.1 (`docs/licenses/OFL-NotoSans.txt`).
 - **The translations pack** (`GTA2-translations.pak`): the translated texts by this project; the fonts in it are
   Noto Sans and Noto Sans CJK (SIL Open Font License 1.1).
 

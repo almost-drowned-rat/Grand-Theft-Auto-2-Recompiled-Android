@@ -2376,6 +2376,23 @@ void gbh_port_atlas_quad(void *atlas, float x, float y, float w, float h, float 
     emit(t->set, additive ? BLEND_ADD : BLEND_ALPHA, gv, 6);
 }
 
+/* a quad with free corners xy[8] (top left, top right, bottom right, bottom left) showing the atlas part u0..v1;
+ * atlas NULL = plain rgba. Returns 0 under a renderer mod (it has no such entry): the caller draws something
+ * axis-aligned instead. */
+int gbh_port_atlas_quad4(void *atlas, const float *xy, float u0, float v0, float u1, float v1, uint32_t rgba)
+{
+    if (g_mod_r)
+        return 0;
+    wr_vk_texture *t = atlas ? atlas : g_white;
+    if (!t || !pipes_init())
+        return 0;
+    gvert q[4] = { { xy[0], xy[1], 1, u0, v0, rgba }, { xy[2], xy[3], 1, u1, v0, rgba },
+                   { xy[4], xy[5], 1, u1, v1, rgba }, { xy[6], xy[7], 1, u0, v1, rgba } };
+    gvert gv[6] = { q[0], q[1], q[2], q[0], q[2], q[3] };
+    emit(t->set, BLEND_ALPHA, gv, 6);
+    return 1;
+}
+
 /* a disc (centre x, y, radius rad, screen pixels) showing the atlas' disc around (uc, vc) of radius ur: a round picture
  * (the ROUND minimap); atlas NULL = a plain disc in rgba */
 void gbh_port_atlas_disc(void *atlas, float x, float y, float rad, float uc, float vc, float ur, uint32_t rgba)

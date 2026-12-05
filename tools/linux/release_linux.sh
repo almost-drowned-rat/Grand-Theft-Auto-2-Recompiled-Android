@@ -48,6 +48,10 @@ if [ -n "$RASHADER" ]; then
 fi
 PORT="$(cd "$HERE/../.." && pwd)"
 TOOLKIT="$(cd "$PORT/../winrecomp" && pwd)"
+# the network version (src/gta2_mp.h GTA2_MP_PROTO): stop when the world may have changed but the number did not
+# (NETVER_OK="<why>" passes it by hand after checking)
+if [ -n "${NETVER_OK:-}" ]; then sh "$PORT/tools/check_netver.sh" --ok "$NETVER_OK"; else sh "$PORT/tools/check_netver.sh"; fi \
+    || { echo "release stopped: network version (tools/check_netver.sh)" >&2; exit 2; }
 WS="$(cd "$PORT/../.." && pwd)"
 SDL3_SRC="$WS/deps/android/src/SDL3"
 mkdir -p "$OUT"

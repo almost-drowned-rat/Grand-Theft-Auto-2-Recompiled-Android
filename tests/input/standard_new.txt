@@ -1,0 +1,31 @@
+# STANDARD test run (use it for every play test). Menu + walking recorded by the maintainer 2026-12-05 (WR_INPUT_RECORD)
+# after the menu rework. Start state: test folder saves = gta2_work/mptest3/B/saves.base (profile QQ in slot 0, slot 1 empty);
+# restore it before every run: rm -rf B/saves && cp -a B/saves.base B/saves
+2214 Return 119
+2927 Return 99
+3818 Return 66
+5336 1 132
+6161 Return 66
+6524 Return 2166
+10438 A 495
+11098 Left 462
+11758 Right 231
+12418 Left 165
+13211 Left 66
+13707 Left 97
+12022 Up 6600
+19414 Up 364
+20140 Left 298
+20404 Up 396
+20800 Left 265
+21427 Left 132
+# from here on: my own play (agent L) - on, enter a car, drive, then the MAP (Esc, MAP) with screenshots
+23500 Up 3000
+27000 Return 200
+29000 Up 6000
+36000 Escape 100
+37000 Down 100
+37500 Down 100
+38000 Return 100
+39500 F12 50
+41000 F12 50

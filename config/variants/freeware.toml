@@ -4,6 +4,28 @@ schema_version = 1
 at = 0x004504D0
 note = "SEH-framed destructor, reached only by `jmp` from the static-destructor thunks at 0x0056CF50+ (themselves found late, from data); a jump table right before it puts the sweep out of phase"
 
+# ---- multiplayer OUT OF SYNC (src/gta2_mp.c): our check value in dword1, the mismatch without the fatal error ----
+[[hook]]
+at = 0x00462481
+call = "gta2_mp_sync_value"
+after = true
+
+[[hook]]
+at = 0x004622CF
+call = "gta2_mp_desync"
+on_true = 0x0046233D
+
+# ---- main menu version line: under the DMA logo (src/gta2_manual.c) ----
+[[hook]]
+at = 0x00457986
+call = "gta2_fe_version_y"
+after = true
+
+[[hook]]
+at = 0x00457993
+call = "gta2_fe_version_x"
+after = true
+
 # ---- widescreen (src/gta2_manual.c, docs/re/widescreen.md) ----
 [[hook]]
 at = 0x004721C2

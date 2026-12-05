@@ -268,7 +268,7 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_PERF_FRAMETIME] = { "FRAME TIME", NULL, 2, v_onoff, l_onoff, 0, apply_perf },
     [OPT_PERF_SPEED]     = { "GAME SPEED", NULL, 2, v_onoff, l_onoff, 0, apply_perf },
     [OPT_RADIO_HALF_RATE] = { "RADIO RATE FIX", "radio_half_rate", 2, v_onoff, l_onoff, 1, apply_radio },
-    [OPT_CONTROL_SCHEME] = { "CONTROLLER", "control_scheme", 3, v_scheme, l_scheme, 0, apply_nothing },
+    [OPT_CONTROL_SCHEME] = { "CONTROLLER", "control_scheme", 3, v_scheme, l_scheme, SCHEME_MODERN, apply_nothing },   /* MODERN by default since 2026-12-05 */
     [OPT_MOVEMENT]       = { "MOVEMENT", "custom_movement", 2, v_movement, l_scheme, 1, apply_nothing },   /* CUSTOM only */
     [OPT_RUMBLE]         = { "RUMBLE", "rumble", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_KEY_SCHEME]     = { "KEYBOARD", "keyboard_scheme", 4, v_kscheme, l_kscheme, 0, apply_keys },
@@ -346,7 +346,7 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_WALK_PRESET]    = { "PRESET", "walk_preset", 3, v_wpreset, l_wpreset, 2, apply_nothing },
     [OPT_WALK_DEAD]      = { "DEAD ZONE", "walk_dead", 6, v_wdead, v_wdead, 3, apply_nothing },
     [OPT_PUNCH]          = { "PUNCH", "punch", 2, v_onoff, l_onoff, 0, apply_nothing },
-    [OPT_CAMERA_PAN]     = { "CAMERA PAN", "camera_pan", 2, v_onoff, l_onoff, 0, apply_nothing },
+    [OPT_CAMERA_PAN]     = { "CAMERA PAN", "camera_pan", 2, v_onoff, l_onoff, 1, apply_nothing },   /* on by default (maintainer 2026-12-05) */
     [OPT_STEER_PRESET]   = { "PRESET", "steer_preset", 4, v_spreset, l_spreset, 0, apply_steer_preset },
     [OPT_STEER_DEAD]     = { "DEAD ZONE", "steer_dead", 8, v_sdead, v_sdead, 3, apply_steer_value },
     [OPT_STEER_CURVE]    = { "CURVE", "steer_curve", 8, v_scurve, v_scurve, 3, apply_steer_value },
@@ -412,6 +412,17 @@ void opt_load_all(void)
             }
         }
         wr_settings_set("custom_movement", v_movement[g_val[OPT_MOVEMENT]]);
+    }
+    /* the release of 2026-12-05 (maintainer: "everyone once back on the new MODERN"): CONTROLLER MODERN with its updated
+     * layout (LOOK AROUND on L3, OPEN MAP on Select) and CAMERA PAN on, once for every player; CUSTOM's own buttons and
+     * the profiles stay stored - switching back finds them */
+    if (!wr_settings_get("controls_reset_20261205", NULL)) {
+        g_val[OPT_CONTROL_SCHEME] = SCHEME_MODERN;
+        g_val[OPT_CAMERA_PAN] = 1;
+        wr_settings_set("control_scheme", v_scheme[SCHEME_MODERN]);
+        wr_settings_set("camera_pan", v_onoff[1]);
+        wr_settings_set("controls_reset_20261205", "done");
+        wr_log("options: controller reset once to MODERN, CAMERA PAN on (release 2026-12-05)");
     }
     /* DAY / NIGHT: the DAY LENGTH of before (24 / 48 / 96), and the PRESET "1" / "2" / "3" of v1.1.0 (the same three),
      * become the presets of those lengths (index 1 / 2 / 3; 0 = the new 12 minutes); a preset sets the four lengths */

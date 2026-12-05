@@ -44,6 +44,18 @@ void sub_004031C0(RECOMP_PARAMS)
     WR_RET(0, 2);
 }
 
+/* 0x004089C0 the network dialog (thiscall ui, hInstance; ret 4): registers the UI's event callbacks and shows the
+ * Win32 dialog (browser / lobby) before the game window exists; 1 = OK. The port's MULTIPLAYER lobby in the main
+ * menu replaces it: gta2_mp_netui connects with the session the lobby wrote (docs/re/multiplayer.md). */
+#include "gta2_mp.h"
+void sub_004089C0(RECOMP_PARAMS)
+{
+    (void)base;
+    gta2_mp_netui(ctx, ctx->r_ecx);
+    uint32_t r = ctx->r_eax;
+    WR_RET(r, 1);
+}
+
 /* Sleep until the clock reaches until. The clock is read ONCE per pass: with a second read for the
  * rest, a step past until in between made until - now wrap to ~2^64 ns and the thread slept for good
  * (Android 0.4.1: the picture stood, the music went on; rare, only when preempted right there). */
@@ -494,6 +506,32 @@ void gta2_ws_cull_h(RECOMP_PARAMS)       /* 0x004B93C0: real height */
         MEM32(g_esp) = MEM32(cam + 0x6C);
 }
 
+/* main menu: the game's version line "GTA2 V9.6" (sub_00457920, fixed x 300 y 460 in the 640x480 frontend) under
+ * the DMA logo in the bottom left corner (maintainer 2026-12-05). Hooks after its two pushes: 0x457986 push 0x1CC (y),
+ * 0x457993 push 0x12C (x) */
+void gta2_fe_version_y(RECOMP_PARAMS) { MEM32(g_esp) = 466; }
+void gta2_fe_version_x(RECOMP_PARAMS) { MEM32(g_esp) = 4; }   /* under the logo, a little off the edge */
+
+/* 0x004653C0 the map's block lookup (thiscall map, x, y, z; ret 0xC; docs/re/minimap.md 1.2): the original never
+ * checks x / y, and base[y*256 + x] outside 0..255 reads a column index from beyond the map - a wild pointer.
+ * Reached with a sweep rectangle past the map's edge (issue #15: x 514 at y 254, the moment the camera zoomed out
+ * on entering a car, 4 stars, the map's edge). Outside the map is air (NULL), as above the highest block. */
+extern void sub_004653C0_gen(RECOMP_PARAMS);
+void sub_004653C0(RECOMP_PARAMS)
+{
+    uint32_t x = MEM32(g_esp + 4), y = MEM32(g_esp + 8);
+    if (x > 255 || y > 255) {   /* unsigned: negatives too */
+        static int logged;
+        if (logged++ < 5)
+            wr_log("map: block lookup outside the map (%d, %d, %d) from 0x%08X - air", (int32_t)x, (int32_t)y,
+                   (int32_t)MEM32(g_esp + 12), MEM32(g_esp));
+        ctx->r_eax = 0;
+        g_esp += 4 + 0xC;
+        return;
+    }
+    sub_004653C0_gen(ctx, base);
+}
+
 /* HUD primitives: anchor the virtual-640 x to the real left/centre/right */
 enum { ANC_LEFT, ANC_CENTRE, ANC_RIGHT, ANC_BYX };
 static const struct { uint32_t ret; uint8_t anc; } k_hud_anchor[] = {
@@ -541,12 +579,62 @@ static void hud_anchor(X86Ctx *ctx, uint32_t xoff)
     MEM32(g_esp + xoff) = (uint32_t)x;
 }
 
+/* MAP open (pause menu): the HUD hides, only the money stays (maintainer 2026-12-05). ret = the caller's return
+ * address, kind 0 sprite / 1 text / 2 counter. WR_HUD_DUMP=1 logs every call once while the map is up. */
+static int hud_hidden_by_map(X86Ctx *ctx, uint32_t ret, int kind)
+{
+    if (!gta2_pause_map_open())
+        return 0;
+    static int dumped;
+    static uint64_t dump_frame;
+    if (getenv("WR_HUD_DUMP")) {
+        uint64_t fr = gta2_frames_presented();
+        if (!dumped) {
+            dumped = 1;
+            dump_frame = fr + 30;
+        }
+        if (fr == dump_frame)
+            wr_log("hud dump: kind %d ret 0x%08X a0 0x%X a1 0x%X a2 %.1f a3 %.1f", kind, ret, MEM32(g_esp + 4),
+                   MEM32(g_esp + 8), (int32_t)MEM32(g_esp + 12) / 16384.0, (int32_t)MEM32(g_esp + 16) / 16384.0);
+    }
+    /* the money: its rolling counter (sub_004C9C20 -> sub_0044B500, x 639 y 4) and its $ sign */
+    return ret != 0x004C9C99u && ret != 0x004C9D16u;
+}
+
 extern void sub_004C71B0_gen(RECOMP_PARAMS);
-void sub_004C71B0(RECOMP_PARAMS) { hud_anchor(ctx, 12); sub_004C71B0_gen(ctx, base); }   /* (type, frame, x, ...) */
+void sub_004C71B0(RECOMP_PARAMS)   /* (type, frame, x, ...) */
+{
+    if (hud_hidden_by_map(ctx, MEM32(g_esp), 0)) {
+        g_esp += 4 + 0x24;
+        return;
+    }
+    hud_anchor(ctx, 12);
+    sub_004C71B0_gen(ctx, base);
+}
 extern void sub_004C7280_gen(RECOMP_PARAMS);
-void sub_004C7280(RECOMP_PARAMS) { hud_anchor(ctx, 8); sub_004C7280_gen(ctx, base); }    /* (str, x, ...) */
+void sub_004C7280(RECOMP_PARAMS)   /* (str, x, y, font, ...) */
+{
+    uint32_t ret = MEM32(g_esp);
+    if (ret == 0x004C8810u || ret == 0x004C8872u)   /* the network quit prompt's ENTER / ESC lines: the port draws them */
+        MEM32(g_esp + 4) = gta2_quit_prompt_line(ret == 0x004C8872u, MEM32(g_esp + 4), (int32_t)MEM32(g_esp + 12),
+                                                 (uint16_t)MEM32(g_esp + 16));
+    if (hud_hidden_by_map(ctx, ret, 1)) {
+        g_esp += 4 + 0x20;
+        return;
+    }
+    hud_anchor(ctx, 8);
+    sub_004C7280_gen(ctx, base);
+}
 extern void sub_004BA2C0_gen(RECOMP_PARAMS);
-void sub_004BA2C0(RECOMP_PARAMS) { hud_anchor(ctx, 8); sub_004BA2C0_gen(ctx, base); }    /* (str, x, y, font) */
+void sub_004BA2C0(RECOMP_PARAMS)   /* (str, x, y, font) */
+{
+    if (hud_hidden_by_map(ctx, MEM32(g_esp), 3)) {
+        g_esp += 4 + 0x10;
+        return;
+    }
+    hud_anchor(ctx, 8);
+    sub_004BA2C0_gen(ctx, base);
+}
 
 /* 0x0044B500 rolling counter draw (thiscall, x, y as virtual ints): all four
  * callers (0x004C9C94, 0x004C9DBB, 0x004C9F01, 0x004C9F4F) are the right-hand
@@ -554,6 +642,10 @@ void sub_004BA2C0(RECOMP_PARAMS) { hud_anchor(ctx, 8); sub_004BA2C0_gen(ctx, bas
 extern void sub_0044B500_gen(RECOMP_PARAMS);
 void sub_0044B500(RECOMP_PARAMS)
 {
+    if (hud_hidden_by_map(ctx, MEM32(g_esp), 2)) {
+        g_esp += 4 + 8;
+        return;
+    }
     int32_t A = render_aspect();
     if (A != 0x4000)
         MEM32(g_esp + 4) += (uint32_t)((fxmul(640 << 14, A) - (640 << 14)) >> 14);
@@ -898,7 +990,9 @@ void sub_004CA440(RECOMP_PARAMS)   /* draws the HUD each frame (thiscall HUD) */
     if (!gta2_pause_open())
         gta2_surface_debug_step(ctx);        /* settings.ini debug_surface: SINK / BACK from CHEATS (issue #16) */
     gbh_daynight_world_end();       /* DAY / NIGHT: the world is drawn - the HUD's sprites carry the same light flag */
-    gta2_radar_draw(ctx);   /* MINIMAP: over the world, under all of the game's HUD (texts, bars, panels); reads the
+    int map_up = gta2_pause_map_open();   /* MAP open: no minimap, sprint bar, radio, pan arrows (maintainer 2026-12-05) */
+    if (!map_up)
+        gta2_radar_draw(ctx);   /* MINIMAP: over the world, under all of the game's HUD (texts, bars, panels); reads the
                              * HUD (ecx) for the subtitle */
     int mod_hooks = gta2_mods_any_hooks();   /* MODS: the HUD's draw (RTX Remix: its HUD layer) */
     if (mod_hooks)
@@ -907,9 +1001,11 @@ void sub_004CA440(RECOMP_PARAMS)   /* draws the HUD each frame (thiscall HUD) */
     if (mod_hooks)
         gta2_mods_hud_draw(0);
     uint32_t eax = ctx->r_eax;
-    gta2_radio_label_draw(ctx);   /* MIXTAPE: station + song for a moment */
-    gta2_sprint_bar_draw();       /* SPRINT BAR: stamina, on foot */
-    gta2_pan_arrows_draw();       /* ANALOGUE: the pan arrows */
+    if (!map_up) {
+        gta2_radio_label_draw(ctx);   /* MIXTAPE: station + song for a moment */
+        gta2_sprint_bar_draw();       /* SPRINT BAR: stamina, on foot */
+        gta2_pan_arrows_draw();       /* ANALOGUE: the pan arrows */
+    }
     gta2_pause_draw(ctx);
     ctx->r_eax = eax;
 }

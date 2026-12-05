@@ -10,6 +10,7 @@
 #include "gta2_rumble.h"
 #include "gta2_mixtape.h"
 #include "gta2_radar.h"
+#include "gta2_mp.h"
 #include "gta2_git.h"
 #include "gta2_translations.h"
 #include "gta2_text.h"   /* GTA2_GIT, written by the build */
@@ -168,9 +169,16 @@ int main(int argc, char **argv)
         wr_log("WARNING: gta2.exe sha1 %s is not the freeware release this build was lifted from (%s)",
                hex, k_sha1);
 
+    gta2_mp_init();
+    gta2_mp_boot();   /* MULTIPLAYER: the lobby's START makes this start a network game */
+
     if (!wr_platform_init())
         return 1;
     int code = wr_run(argc, argv);
+    if (gta2_mp_was_network()) {   /* after a network game: the game again, normally (the main menu) */
+        wr_log("mp: the network game ended (%d), starting normally", code);
+        wr_restart();
+    }
     w32_exit((uint32_t)code);
     return code;
 }

@@ -1063,6 +1063,16 @@ static const legend_item g_legend[] = {
     { "POLICE", OPT_BLIP_POLICE, SH_CIRCLE, C_POLICE, -3 },
 };
 
+/* how many lines the legend has (the switched-off kinds left out) */
+int gta2_radar_legend_count(void)
+{
+    int n = 0;
+    for (size_t i = 0; i < sizeof g_legend / sizeof g_legend[0]; i++)
+        if (g_legend[i].opt < 0 || opt_get(g_legend[i].opt))
+            n++;
+    return n;
+}
+
 const char *gta2_radar_legend(X86Ctx *ctx, int n, float x, float y, float d)
 {
     for (size_t i = 0; i < sizeof g_legend / sizeof g_legend[0]; i++) {

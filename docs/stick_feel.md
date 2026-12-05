@@ -38,7 +38,7 @@ Car physics `+0x93` is never written.
 ## Right stick and camera pan
 
 On foot the right stick aims. In a car, up / down fire the vehicle's weapon (a car's attack is not aimed; GTA 2 has no hand-held
-drive-by), so L1 / R1 are previous / next weapon in both situations. Holding the SPECIAL 2 button (Select by default) turns the
+drive-by), so L1 / R1 are previous / next weapon in both situations. Holding the SPECIAL 2 button (LOOK AROUND, L3 by default since 2026-12-05) turns the
 stick, in both situations, into the four direction presses of the game's own Special 2 look-around (`sub_004A4CF0`, called from
 the player step `sub_004A7E80` before it picks driving or walking), so the pan has eight directions; aim and fire are off
 meanwhile. Letting go re-centres the view. Special 1 stays on R3.

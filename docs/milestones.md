@@ -174,28 +174,40 @@ manual port opening; steadier and smoother than the original DirectPlay netcode 
 Ideas from reG2 issue #85 (another project: ideas only, none of its code).
 
 ### M9.1 — Analysis (first, nothing built before it)
-- [ ] The game's network code: what is sent, when, how the simulation stays in step (every machine runs the world)
-- [ ] The DirectPlay (DPLAYX) layer in the port today
+- [x] The game's network code: what is sent, when, how the simulation stays in step (every machine runs the world)
+      -> docs/re/multiplayer.md
+- [x] The DirectPlay (DPLAYX) layer in the port today
 - [ ] Determinism across x86-64 and ARM64 (the game is mostly fixed point - prove it with test games)
 - [ ] Which of the port's extras change the world (pedestrians, traffic, day / night, camera view rect -> spawning):
       the host's values for everyone, or off in a network game
-- [ ] 3-4 instances with simulated lag and packet loss
-- [ ] 12 players instead of the original 6: player arrays, start points, HUD / score, bandwidth
+- [x] 3-4 instances with simulated lag and packet loss (network layer: host + 3 guests, loss / lag, tests/test_net)
+- [x] 12 players instead of the original 6 (the sites listed; the work is M9.4): player arrays, start points, HUD / score, bandwidth
 - [ ] Coop in story mode (M9.5): does the single-player city and its scripts carry several real players?
 
 ### M9.2 — Network layer
-- [ ] DirectPlay -> own network layer (UDP), the same on Windows, Linux and Android
-- [ ] Version check when joining (same game build on every machine)
-- [ ] LAN: games found by themselves, shown in a list
-- [ ] Internet: join by code; no port opening by hand (UPnP / NAT-PMP / PCP, hole punching via public STUN; a
-      fallback for networks where that fails, e.g. mobile data)
-- [ ] A dropped player never freezes the game; others are told
+- [x] DirectPlay -> own network layer (UDP), the same on Windows, Linux and Android (winrecomp wr_net + dplay.c;
+      built and tested on Windows so far)
+- [x] Version check when joining (same game build on every machine)
+- [x] LAN: games found by themselves, shown in a list
+- [x] Join by code: 8 symbols or a 12-letter code (XXXX-XXXX-XXXX), or an address; no port opening by hand - the
+      router's port via UPnP / NAT-PMP / PCP, the public address via STUN (wr_net_nat)
+- [ ] A fallback for networks where that fails (e.g. mobile data)
+- [ ] Tested over the real internet (two networks)
+- [x] A dropped player never freezes the game; others are told (time-out and goodbye, "player left")
+- [x] Network version instead of the build id: a protocol number raised only when the world can differ (relift,
+      world-changing options, net code), so a day-old release still plays; a state checksum that ends a desynced
+      game with a message; clear "please update" messages and marks in the LAN list (maintainer 2026-12-05).
+      Done 2026-12-05: `GTA2_MP_PROTO` (src/gta2_mp.h), `tools/check_netver.sh` (release_linux.sh runs it), the
+      game's own sync check on with our check value (RNG + player positions), OUT OF SYNC box then the match ends;
+      loopback-tested (90 s clean, a forced desync caught on both machines at the same tick)
 
 ### M9.3 — Main menu: MULTIPLAYER
-- [ ] A new main-menu line **MULTIPLAYER** - host and join from the game itself, no separate program like the
+- [x] A new main-menu line **MULTIPLAYER** - host and join from the game itself, no separate program like the
       original GTA 2 Manager, no dedicated server
-- [ ] Every option there (game type, district, players, time / score limit, police, ...), in the game's own menu
-      look, with pad, keyboard and Android touch
+- [x] Every option there (game type, district, game speed, time / score limit, police), set first and confirmed with
+      CREATE GAME, then a waiting screen; own full-screen look (maintainer 2026-12-05), pad and keyboard; an
+      on-screen keyboard for typing with a pad
+- [ ] Android touch on those screens (taps, the system keyboard for names and codes)
 - [ ] Player count set by the host; empty places filled with bots or left free (host's choice)
 - [ ] Android can host too: decide and test what happens when the host's app goes to the background (a phone call,
       another app) - keep running (foreground service + notification) or pause for everyone with a message; never

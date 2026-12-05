@@ -77,6 +77,7 @@ void *gbh_port_atlas_create(const uint32_t *rgba, uint32_t w, uint32_t h);
 void gbh_port_atlas_free(void *atlas);   /* the Vulkan texture, or under a renderer mod the mod's handle */
 void gbh_port_atlas_quad(void *atlas, float x, float y, float w, float h, float u0, float v0, float u1, float v1,
                          uint32_t rgba, int additive);
+int  gbh_port_atlas_quad4(void *atlas, const float *xy, float u0, float v0, float u1, float v1, uint32_t rgba);
 void gbh_port_atlas_disc(void *atlas, float x, float y, float rad, float uc, float vc, float ur, uint32_t rgba);
 int  gbh_port_tex_colours(uint32_t va, uint32_t *fill, uint32_t *edge);   /* a font glyph's fill / edge colour */
 
