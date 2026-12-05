@@ -822,6 +822,8 @@ static int name_edit_step(const uint8_t *dik, int left, int right, int up, int d
     static uint8_t rprev[256];
     uint8_t raw[256];
     wr_keys_keyboard_dik(raw);
+    if (gta2_typed_held())
+        raw[gta2_typed_held()] |= 0x80;   /* Android's keyboard (gta2_manual.c) */
     int n = (int)strlen(g_name_buf), cap = 8, letter_held = 0;
     char add = 0;
     for (int c = 0; c < 256; c++) {

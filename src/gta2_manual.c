@@ -258,9 +258,14 @@ static bool SDLCALL typed_watch(void *u, SDL_Event *e)
 }
 #endif
 
+static uint8_t g_typed_cur;   /* the typed key being held now (0 none) */
+/* the port's own text entries read the keyboard itself, which never shows Android's keys held (they come down and
+ * up at once): they add this one (gta2_menu.c name_edit_step, gta2_mp.c) */
+uint8_t gta2_typed_held(void) { return g_typed_cur; }
+
 void gta2_typed_keys(uint8_t st[256])
 {
-    static uint8_t cur;
+#define cur g_typed_cur
     static uint32_t t0;
     uint32_t now = wr_time_ms();
     if (cur) {
@@ -276,6 +281,7 @@ void gta2_typed_keys(uint8_t st[256])
         t0 = now;
         st[cur] = 0x80;
     }
+#undef cur
 }
 
 extern void sub_0045A320_gen(RECOMP_PARAMS);
