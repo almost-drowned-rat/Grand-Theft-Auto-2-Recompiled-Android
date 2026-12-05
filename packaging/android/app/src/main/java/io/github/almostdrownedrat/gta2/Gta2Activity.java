@@ -315,7 +315,7 @@ public class Gta2Activity extends SDLActivity {
         immersive();
     }
 
-    // ---- The menu: Back to the game, Controls, Import / Export (GTA 2, maintainer 2026-12-05), Settings --------
+    // ---- The menu: Back to the game, Controls, Settings, Import / Export (GTA 2, maintainer 2026-12-05) --------
 
     private static String pct(float f) { return Math.round(f * 100) + " %"; }
 
@@ -326,8 +326,8 @@ public class Gta2Activity extends SDLActivity {
                 java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
                 l.add(new SideMenu.Item("Back to the game") { @Override void run() { mMenu.close(); } });
                 l.add(new SideMenu.Item("Controls") { @Override void run() { mMenu.push(controlsPage()); } });
-                l.add(new SideMenu.Item("Import / Export") { @Override void run() { mMenu.push(importExportPage()); } });
                 l.add(new SideMenu.Item("Settings") { @Override void run() { mMenu.push(settingsPage()); } });
+                l.add(new SideMenu.Item("Import / Export") { @Override void run() { mMenu.push(importExportPage()); } });
                 return l;
             }
         };

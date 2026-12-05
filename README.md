@@ -47,7 +47,7 @@ compiled **on your device** once, and then it plays - with a gamepad, a handheld
 | 📱 | **Made for Android** | - always full screen and landscape<br>- ASPECT RATIO AUTO: the display's own shape, e.g. 20:9 or 19.5:9 (the default on Android)<br>- real widescreen: you see more of the city, nothing is stretched<br>- the menus stay 4:3<br>- render resolution and texture filtering of your choice |
 | 👆 | **Touch controls** | - a ready layout at half size, every button movable and resizable<br>- LS for the radio and the radio wheel, RS for the horn<br>- button size and opacity<br>- a floating or a fixed left stick<br>- on Automatic they hide while a gamepad is used<br>- the device's own vibration |
 | 🎮 | **Gamepads** | - any gamepad, also a handheld's built-in controls (e.g. the Odin's)<br>- rumble on the pad you used last<br>- MODERN 2 by default (gas on A, brake on X, fire on R2, weapon wheel on L1, radio on L3), MODERN (gas and brake on the triggers), CLASSIC or your own mapping<br>- a weapon wheel inspired by GTA V's, with slow motion<br>- a controller layout picture of your own pad (DualShock, Xbox or Joy-Con)<br>- button combinations such as LB + A<br>- three mapping profiles<br>- analogue steering, pedals and walking (by maverick-hunter) |
-| ⬅️ | **BACK menu** | - the system back gesture or button opens a side menu<br>- Controls: touch buttons, layout, size, opacity<br>- Import / Export: saves, soundtracks, shaders, translations, log<br>- Settings: graphics driver, licences |
+| ⬅️ | **BACK menu** | - the system back gesture or button opens a side menu<br>- Controls: touch buttons, layout, size, opacity<br>- Settings: graphics driver, licences<br>- Import / Export: saves, soundtracks, shaders, translations, log |
 | ⌨️ | **Player name** | - on the PLAYER line press A (or Enter)<br>- the on-screen keyboard opens<br>- the name shows above it<br>- Enter on the keyboard confirms it |
 | 🔦 | **Enhanced lighting** | - every light of the game per pixel, on by default<br>- headlight pools and brake lights<br>- sirens<br>- glowing neon signs and bloom<br>- fire and muzzle flash light<br>- burning cars with smoke, embers and heat haze<br>- shadows of pedestrians<br>- ORIGINAL keeps the game's own look |
 | 🩸 | **Gore** | - blood on or off<br>- bodies that stay<br>- bigger and longer-lasting pools<br>- bloody tyre tracks from every car that runs someone over<br>- bloody drift marks out of the pool<br>- its own chance for NPC cars and your car, in 5 % steps |
@@ -268,8 +268,8 @@ original. After an app update the game is built again from that copy - no need t
 - **Player name:** on the PLAYER line press A (or Enter) - the on-screen keyboard opens, the name shows above it,
   Enter on the keyboard confirms it.
 - **BACK** (the system back gesture / button) opens the side menu: **Back to the game**, **Controls** (touch
-  buttons, layout, size, opacity), **Import / Export** (Saves, Soundtracks, Shaders, Translations, Export log),
-  **Settings** (Graphics driver, About and licences).
+  buttons, layout, size, opacity), **Settings** (Graphics driver, About and licences),
+  **Import / Export** (Saves, Soundtracks, Shaders, Translations, Export log).
 - **RECOMP OPTIONS** in the game's own options menu: render resolution, texture filtering, frame rate (30 / 60 /
   120 interpolated), aspect ratio (4:3 / 16:9 / 16:10 / 21:9 / AUTO, real widescreen), V-Sync, FPS counter, enhancements
   (a **minimap** with its own switches and a map of the whole district in the pause menu, a steady manual camera, a day / night cycle, save anywhere,
