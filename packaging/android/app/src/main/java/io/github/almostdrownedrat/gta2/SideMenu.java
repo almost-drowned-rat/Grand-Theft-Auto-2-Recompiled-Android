@@ -33,6 +33,17 @@ final class SideMenu extends FrameLayout {
         void step(int dir) { run(); }
         void run() { }
         boolean isValue() { return value() != null; }
+        /** A check box line: non-null = drawn with a box (ticked = true); a tap / A / left / right toggles it. */
+        Boolean checked() { return null; }
+    }
+
+    /** A line with a check box (maintainer 2026-12-04: shown / hidden is easier to see at a glance with a tick). */
+    abstract static class Check extends Item {
+        Check(String title) { super(title); }
+        abstract boolean get();
+        abstract void set(boolean on);
+        @Override Boolean checked() { return get(); }
+        @Override void run() { set(!get()); }
     }
 
     interface Page { String title(); List<Item> items(); }
@@ -121,7 +132,7 @@ final class SideMenu extends FrameLayout {
         if (onClosed != null) onClosed.run();
     }
 
-    /** A sub-list (e.g. "Hide single touch buttons"); B / BACK returns to the page below it. */
+    /** A sub-list (e.g. "Single touch buttons"); B / BACK returns to the page below it. */
     void push(Page p) { stack.add(p); show(0); }
 
     /** Back one level; on the root page this closes the menu. */
@@ -161,7 +172,9 @@ final class SideMenu extends FrameLayout {
         for (int i = 0; i < rows.size(); i++) {
             Item it = items.get(i);
             String v = it.value();
-            rows.get(i).setText(v == null ? it.title : it.title + ":  ‹ " + v + " ›");
+            Boolean c = it.checked();
+            rows.get(i).setText(c != null ? (c ? "\u2611  " : "\u2610  ") + it.title
+                                : v == null ? it.title : it.title + ":  ‹ " + v + " ›");
             rows.get(i).setBackgroundColor(i == sel ? 0x40E8B04A : Color.TRANSPARENT);
         }
         if (sel >= 0 && sel < rows.size()) {
@@ -174,6 +187,7 @@ final class SideMenu extends FrameLayout {
         if (sel < 0 || sel >= items.size()) return;
         Item it = items.get(sel);
         if (it.isValue()) it.step(dir); else it.run();
+        if (it.checked() != null) { refresh(); return; }   // a box may show / hide other lines of the page
         if (open && sel < rows.size() && items == itemsOfTop()) paint();
     }
 
@@ -212,8 +226,8 @@ final class SideMenu extends FrameLayout {
         switch (e.getKeyCode()) {
             case KeyEvent.KEYCODE_DPAD_UP: move(-1); break;
             case KeyEvent.KEYCODE_DPAD_DOWN: move(+1); break;
-            case KeyEvent.KEYCODE_DPAD_LEFT: if (cur() != null && cur().isValue()) activate(-1); break;
-            case KeyEvent.KEYCODE_DPAD_RIGHT: if (cur() != null && cur().isValue()) activate(+1); break;
+            case KeyEvent.KEYCODE_DPAD_LEFT: if (stepsSideways(cur())) activate(-1); break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: if (stepsSideways(cur())) activate(+1); break;
             case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
                 activate(+1); break;
             case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_BACK: case KeyEvent.KEYCODE_ESCAPE:
@@ -234,9 +248,11 @@ final class SideMenu extends FrameLayout {
         if (now - lastAxisMove < 220) return true;
         lastAxisMove = now;
         if (Math.abs(y) >= Math.abs(x)) move(y > 0 ? +1 : -1);
-        else if (cur() != null && cur().isValue()) activate(x > 0 ? +1 : -1);
+        else if (stepsSideways(cur())) activate(x > 0 ? +1 : -1);
         return true;
     }
+
+    private static boolean stepsSideways(Item it) { return it != null && (it.isValue() || it.checked() != null); }
 
     private Item cur() { return sel >= 0 && sel < items.size() ? items.get(sel) : null; }
 }

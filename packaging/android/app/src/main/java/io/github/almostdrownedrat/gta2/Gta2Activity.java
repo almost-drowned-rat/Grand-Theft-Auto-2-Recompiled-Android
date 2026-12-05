@@ -335,19 +335,24 @@ public class Gta2Activity extends SDLActivity {
     /** Controls: the touch buttons (automatic / always / off, move, size, hide single ones, opacity, stick, reset)
      *  and the connected controllers. */
     private SideMenu.Page controlsPage() {
-        final String[] modes = { "Automatic", "Always", "Off" };
         return new SideMenu.Page() {
             public String title() { return "Controls"; }
             public java.util.List<SideMenu.Item> items() {
                 java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
-                l.add(new SideMenu.Item("Touch buttons") {     // Automatic = hidden while a gamepad is used
-                    @Override String value() { return modes[mOverlay.getMode()]; }
-                    @Override void step(int d) {
-                        int m = (mOverlay.getMode() + d + 3) % 3;
-                        mOverlay.setMode(m);
-                        try { nativeTouchPadEnable(m != TouchOverlay.MODE_OFF); } catch (UnsatisfiedLinkError ignored) { }
+                // two boxes instead of Automatic / Always / Off (maintainer 2026-12-04: a tick is seen at a glance);
+                // the stored mode stays the same (MODE_AUTO = shown + hidden while a controller is used)
+                l.add(new SideMenu.Check("Touch buttons") {
+                    @Override boolean get() { return mOverlay.getMode() != TouchOverlay.MODE_OFF; }
+                    @Override void set(boolean on) {
+                        mOverlay.setMode(on ? TouchOverlay.MODE_AUTO : TouchOverlay.MODE_OFF);
+                        try { nativeTouchPadEnable(on); } catch (UnsatisfiedLinkError ignored) { }
                     }
                 });
+                if (mOverlay.getMode() != TouchOverlay.MODE_OFF)
+                    l.add(new SideMenu.Check("Hide them while a controller is used") {
+                        @Override boolean get() { return mOverlay.getMode() == TouchOverlay.MODE_AUTO; }
+                        @Override void set(boolean on) { mOverlay.setMode(on ? TouchOverlay.MODE_AUTO : TouchOverlay.MODE_ALWAYS); }
+                    });
                 l.add(new SideMenu.Item("Controllers") { @Override void run() { mMenu.push(padPage()); } });
                 l.add(new SideMenu.Item("Move and resize touch buttons") {
                     @Override void run() { mMenu.close(); mOverlay.setEditing(true); }
@@ -356,7 +361,7 @@ public class Gta2Activity extends SDLActivity {
                     @Override String value() { return pct(mOverlay.getScale()); }
                     @Override void step(int d) { mOverlay.setScale(Math.max(0.5f, Math.min(1.5f, mOverlay.getScale() + 0.25f * d))); }
                 });
-                l.add(new SideMenu.Item("Hide single touch buttons") { @Override void run() { mMenu.push(hidePage()); } });
+                l.add(new SideMenu.Item("Single touch buttons") { @Override void run() { mMenu.push(hidePage()); } });
                 l.add(new SideMenu.Item("Opacity") {           // 10-100 % in steps of 10 (issue #6: 50 % was the lowest
                     @Override String value() { return mOverlay.getOpacity() + " %"; }   // useful one before)
                     @Override void step(int d) {
@@ -407,14 +412,14 @@ public class Gta2Activity extends SDLActivity {
 
     private SideMenu.Page hidePage() {
         return new SideMenu.Page() {
-            public String title() { return "Hide single touch buttons"; }
+            public String title() { return "Single touch buttons"; }   // ticked = shown
             public java.util.List<SideMenu.Item> items() {
                 java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
                 for (int i = 0; i < TouchOverlay.N; i++) {
                     final int b = i;
-                    l.add(new SideMenu.Item(TouchOverlay.NAMES[b]) {
-                        @Override String value() { return mOverlay.isHidden(b) ? "hidden" : "shown"; }
-                        @Override void step(int d) { mOverlay.setHidden(b, !mOverlay.isHidden(b)); }
+                    l.add(new SideMenu.Check(TouchOverlay.NAMES[b]) {
+                        @Override boolean get() { return !mOverlay.isHidden(b); }
+                        @Override void set(boolean on) { mOverlay.setHidden(b, !on); }
                     });
                 }
                 return l;
