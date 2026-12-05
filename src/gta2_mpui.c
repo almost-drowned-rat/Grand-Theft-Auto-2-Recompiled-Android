@@ -222,6 +222,38 @@ static void text(int st, float x, float y, const char *s, uint32_t col, int alig
     }
 }
 
+/* the port's font for other overlays (RADIO): size in screen units of the moment, colour R in the low byte, align
+ * 0 left / 1 right / 2 centred, y = the line's top */
+float gta2_ui_text_w(int bold, float size, const char *s)
+{
+    ufont *u = font_get(bold, size);
+    if (!u || !s)
+        return 0;
+    float w = 0;
+    for (const unsigned char *c = (const unsigned char *)s; *c; c++)
+        w += u->g[*c].adv;
+    return w / u->dev;
+}
+void gta2_ui_text(int bold, float size, float x, float y, const char *s, uint32_t col, int align)
+{
+    ufont *u = font_get(bold, size);
+    if (!u || !s)
+        return;
+    if (align == 1)
+        x -= gta2_ui_text_w(bold, size, s);
+    else if (align == 2)
+        x -= gta2_ui_text_w(bold, size, s) / 2;
+    float d = u->dev, pen = roundf(x * d), base = roundf(y * d + u->asc);
+    for (const unsigned char *c = (const unsigned char *)s; *c; c++) {
+        const ugl *g = &u->g[*c];
+        if (g->w)
+            gbh_port_atlas_quad(u->atlas, (roundf(pen) + g->xo) / d, (base + g->yo) / d, g->w / d, g->h / d,
+                                (float)g->x / u->aw, (float)g->y / u->ah, (float)(g->x + g->w) / u->aw,
+                                (float)(g->y + g->h) / u->ah, col, 0);
+        pen += g->adv;
+    }
+}
+
 /* "FRAGS" -> "Frags", "10 MIN" -> "10 min": the network side's values in the screens' spelling */
 static void nice(char *s)
 {

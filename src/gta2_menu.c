@@ -78,7 +78,7 @@ enum { SND_UP = 1, SND_DOWN = 2, SND_VALUE = 3, SND_SELECT = 5, SND_BACK = 6 };
 
 enum { VP_ROOT, VP_SOUND, VP_DISPLAY, VP_PERF, VP_LANG, VP_CONTROLS, VP_CHEATS, VP_EXIT, VP_PAUSE, VP_QUIT, VP_RESTART,
        VP_QUITPROG, VP_MAPPING, VP_GAMEPLAY, VP_SHADERS, VP_SHBROWSE, VP_SHPARAMS, VP_OVERVIEW, VP_PADVIEW, VP_SOUNDTRACK,
-       VP_MINIMAP, VP_MAP, VP_ANALOGUE, VP_SPRINTBAR, VP_DAYNIGHT, VP_NEWS, VP_GORE, VP_CAMERA,
+       VP_MINIMAP, VP_MAP, VP_ANALOGUE, VP_SPRINTBAR, VP_DAYNIGHT, VP_NEWS, VP_GORE, VP_CAMERA, VP_RADIO,
        VP_MODS, VP_MOD, VP_MODRESTART, VP_SAVESLOTS, VP_OVERWRITE, VP_LOADSLOTS, VP_MP, VP_MPLOBBY,
        VP_PROFILES, VP_PROFILE, VP_NEWGAME, VP_RENAME, VP_DELPROF, VP_PLAY, VP_COUNT };
 enum { L_PAGE, L_OPT, L_VOL, L_CHEAT, L_LANG, L_ACTION, L_BACK, L_DEVICE, L_BIND, L_SHON, L_SHPRESET, L_SHITEM, L_SHRES, L_SHPARAMS, L_SHPARAM, L_OVR, L_PADVIEW, L_MTSRC, L_MTMODE, L_PROFILE, L_SUBPAGE /* a page entered from a line of its own: drawn at the right edge with a ">" */,
@@ -219,6 +219,7 @@ static const mline l_gameplay[] = { { "LANGUAGE", L_LANG, 0 }, { "MINIMAP", L_PA
                                     { "ANALOGUE", L_PAGE, VP_ANALOGUE },   /* PR #7: steering, pedals, walking */
                                     { "CAMERA", L_PAGE, VP_CAMERA },
                                     { "GORE", L_PAGE, VP_GORE },
+                                    { "RADIO", L_PAGE, VP_RADIO },   /* the RADIO: TUNE KNOB / LIST, REMEMBER (2026-12-05) */
                                     { NULL, L_OPT, OPT_PEDESTRIANS }, { NULL, L_OPT, OPT_TRAFFIC },
                                     { NULL, L_OPT, OPT_LIGHTING },        /* ORIGINAL / ENHANCED (docs/re/lighting.md) */
                                     { NULL, L_OPT, OPT_SAVE_ANYWHERE },   /* SAVE GAME / LOAD GAME (issue #6) */
@@ -229,7 +230,13 @@ static const mline l_gameplay[] = { { "LANGUAGE", L_LANG, 0 }, { "MINIMAP", L_PA
  * in a car (issues #17, #18; the camera buttons step the one of the moment), CAMERA PAN (PR #7: SPECIAL 2 + right stick) */
 static const mline l_camera[] = { { NULL, L_OPT, OPT_MANUAL_CAMERA }, { NULL, L_OPT, OPT_CAMERA_DISTANCE },
                                   { NULL, L_OPT, OPT_CAMERA_DISTANCE_CAR }, { NULL, L_OPT, OPT_CAMERA_SPEED },
+                                  { NULL, L_OPT, OPT_ZOOM_SPEED }, { NULL, L_OPT, OPT_IZOOM },
+                                  { NULL, L_OPT, OPT_IZOOM_CAR },
                                   { NULL, L_OPT, OPT_CAMERA_PAN } };
+/* ENHANCEMENTS > RADIO (maintainer 2026-12-05): hold RADIO NEXT for the car radio - turning the TUNE KNOB or a LIST;
+ * REMEMBER RADIO STATION */
+static const mline l_radio[] = { { NULL, L_OPT, OPT_RADIO_STYLE }, { NULL, L_OPT, OPT_RADIO_REMEMBER },
+                                 { NULL, L_OPT, OPT_RADIO_DOUBLE } };
 /* ENHANCEMENTS > GORE (maintainer 2026-12-03): the bodies, the pools, the tracks - each on its own */
 /* BLOOD first: the game's own blood switch (do_blood); OFF = no blood at all, so no pools and no tracks either */
 static const mline l_gore[] = { { "BLOOD", L_CHEAT, CHEAT_BLOOD }, { NULL, L_OPT, OPT_KEEP_BODIES }, { NULL, L_OPT, OPT_BIG_POOLS },
@@ -324,7 +331,7 @@ static const mline l_delprof[] = { { "NO", L_ACTION, ACT_NO }, { "YES", L_ACTION
 
 static mpage g_pages[VP_COUNT] = {
     [VP_ROOT]    = { "RECOMP OPTIONS", -1, l_root, (int)(sizeof l_root / sizeof l_root[0]) },
-    [VP_SOUND]   = { "SOUND", VP_ROOT, l_sound, 3 },
+    [VP_SOUND]   = { "SOUND", VP_ROOT, l_sound, (int)(sizeof l_sound / sizeof l_sound[0]) },
     [VP_SOUNDTRACK] = { "CUSTOM SOUNDTRACK", VP_SOUND, l_soundtrack, 2 },
     [VP_DISPLAY] = { "RENDERING", VP_ROOT, l_display, (int)(sizeof l_display / sizeof l_display[0]) },
     [VP_PERF]    = { "PERFORMANCE", VP_ROOT, l_perf, 4 },
@@ -333,6 +340,7 @@ static mpage g_pages[VP_COUNT] = {
     [VP_SPRINTBAR] = { "SPRINT", VP_GAMEPLAY, l_sprintbar, (int)(sizeof l_sprintbar / sizeof l_sprintbar[0]) },
     [VP_DAYNIGHT] = { "DAY / NIGHT", VP_GAMEPLAY, l_daynight, (int)(sizeof l_daynight / sizeof l_daynight[0]) },
     [VP_CAMERA]  = { "CAMERA", VP_GAMEPLAY, l_camera, (int)(sizeof l_camera / sizeof l_camera[0]) },
+    [VP_RADIO]   = { "RADIO", VP_GAMEPLAY, l_radio, (int)(sizeof l_radio / sizeof l_radio[0]) },
     [VP_GORE]    = { "GORE", VP_GAMEPLAY, l_gore, (int)(sizeof l_gore / sizeof l_gore[0]) },
     [VP_PADVIEW] = { "CONTROLLER LAYOUT", VP_CONTROLS, l_padview, 1 },
     [VP_OVERVIEW] = { "CONTROL OVERVIEW", VP_CONTROLS, l_overview, 0 },
@@ -1997,6 +2005,20 @@ static int text_w(X86Ctx *ctx, const char *s, uint16_t font, uint32_t scale)
     return (int)((uint64_t)wr_call_guest(ctx, FN_TEXT_W, 2, a) * scale >> 14);
 }
 
+/* text for the port's other overlays (WEAPON WHEEL): font 1, or the PAUSED font (hi), at screen pixel (x, y) */
+void gta2_menu_put_text(X86Ctx *ctx, const char *s, int x, int y, int hi, uint32_t scale)
+{
+    if (!g_strbuf)
+        g_strbuf = wr_galloc(256);
+    put_text(ctx, s, x, y, hi ? 6 : 1, scale);
+}
+int gta2_menu_text_w(X86Ctx *ctx, const char *s, int hi, uint32_t scale)
+{
+    if (!g_strbuf)
+        g_strbuf = wr_galloc(256);
+    return text_w(ctx, s, hi ? 6 : 1, scale);
+}
+
 /* a CONTROL OVERVIEW row: function | controller | keyboard in three columns */
 static void put_text(X86Ctx *ctx, const char *s, int x, int y, uint16_t font, uint32_t scale);
 static void draw_overview_row(X86Ctx *ctx, const mline *l, const char *v, int x0, int xr, int y, uint16_t fo,
@@ -2017,20 +2039,87 @@ static void draw_overview_row(X86Ctx *ctx, const mline *l, const char *v, int x0
 
 /* CONTROLLER LAYOUT: the drawn pad over the whole screen (sw x sh), the labels at its lines */
 static int text_w(X86Ctx *ctx, const char *s, uint16_t font, uint32_t scale);
+enum { HD_KEYS, HD_XBOX, HD_PS, HD_NIN };
+static int pr_ready(void);
+static void pr_draw(int cell, float cx, float cy, float d);
+static int pr_pad_cell(int kind, int c);
+static int pad_kind(int *ps_gen);
 static void draw_padview(X86Ctx *ctx, int sw, int sh, uint16_t font, uint16_t hi, uint32_t sc, uint32_t title_sc)
 {
+    /* the controls' buttons (-1 / -2 / -3: the left stick, the d-pad, the right stick: their names) */
+    static const int k_ctl[PV_N] = {
+        [PV_LT] = WR_PAD_LT, [PV_LB] = WR_PAD_LB, [PV_LSTICK] = -1, [PV_L3] = WR_PAD_LSTICK, [PV_DPAD] = -2,
+        [PV_SELECT] = WR_PAD_BACK, [PV_RT] = WR_PAD_RT, [PV_RB] = WR_PAD_RB, [PV_Y] = WR_PAD_NORTH,
+        [PV_B] = WR_PAD_EAST, [PV_A] = WR_PAD_SOUTH, [PV_X] = WR_PAD_WEST, [PV_RSTICK] = -3,
+        [PV_R3] = WR_PAD_RSTICK, [PV_START] = WR_PAD_START,
+    };
     float fx = (float)sw / 640.0f, fy = (float)sh / 480.0f;
-    gbh_port_image(gta2_pad_picture(), 640, 480, 0, 0, (float)sw, (float)sh);
+    int hk = pad_kind(NULL);   /* the pad plugged in; none / unknown: Xbox */
+    int kind = hk == HD_PS ? PV_PAD_PS : hk == HD_NIN ? PV_PAD_NIN : PV_PAD_XBOX;
+    int sk = hk == HD_KEYS ? HD_XBOX : hk;   /* the symbols' kind */
+    gbh_port_rect(0, 0, (float)sw, (float)sh, 0xFF141010u);
+    float asp = 1.6f;
+    void *tex = gta2_pad_picture(kind, &asp);
+    float pw = 290.0f * fx, ph = pw / asp;
+    if (ph > 210.0f * fy)
+        ph = 210.0f * fy, pw = ph * asp;
+    float px = ((float)sw - pw) / 2, py = 232.0f * fy - ph / 2;
+    if (tex)
+        gbh_port_atlas_quad(tex, px, py, pw, ph, 0, 0, 1, 1, 0xFFFFFFFFu, 0);
     put_text(ctx, "CONTROLLER LAYOUT", (int)(40 * fx), (int)(30 * fy), hi, title_sc);
     char t[64];
     snprintf(t, sizeof t, "CONTROLLER %s", opt_choice_label(OPT_CONTROL_SCHEME, opt_get(OPT_CONTROL_SCHEME)));
     put_text(ctx, t, (int)(40 * fx), (int)(62 * fy), font, sc);
-    for (int i = 0; i < PV_N; i++) {
-        const pv_item *it = &g_pv_items[i];
-        gta2_pad_function(it->id, g_pv_car, t, sizeof t);
-        int y = (int)((float)it->ly * fy);
-        int x = it->right ? (int)(PV_RX * fx) : (int)(PV_LX * fx) - text_w(ctx, t, font, sc);
-        put_text(ctx, t, x, y, font, sc);
+    float th = (float)text_w(ctx, "M", font, sc) * 1.1f;
+    int sym = pr_ready() && th >= 4;
+    /* each side's labels in the order of their points top to bottom (no crossing lines), rows round the middle */
+    for (int side = 0; side < 2; side++) {
+        int ids[PV_N], n = 0;
+        float ay[PV_N];
+        for (int i = 0; i < PV_N; i++)
+            if (gta2_pad_right(i) == side) {
+                float ax, a;
+                gta2_pad_anchor(kind, i, &ax, &a);
+                int k = n++;
+                while (k > 0 && ay[k - 1] > a) {
+                    ay[k] = ay[k - 1], ids[k] = ids[k - 1];
+                    k--;
+                }
+                ay[k] = a, ids[k] = i;
+            }
+        float step = 27.0f * fy, y0 = 232.0f * fy - step * (float)(n - 1) / 2;
+        float edge = side ? (float)sw / 2 + pw / 2 + 14.0f * fx : (float)sw / 2 - pw / 2 - 14.0f * fx;
+        for (int r = 0; r < n; r++) {
+            int id = ids[r], c = k_ctl[id];
+            float cy = y0 + step * (float)r;
+            char f[64];
+            gta2_pad_function(id, g_pv_car, f, sizeof f);
+            const char *fn = strstr(f, "  ");
+            fn = fn ? fn + 2 : f;
+            const char *nm = c == -1 ? "L-STICK" : c == -2 ? "D-PAD" : c == -3 ? "R-STICK" : NULL;
+            int cell = !nm && sym ? pr_pad_cell(sk, c) : -1;
+            if (!nm && cell < 0)
+                nm = wr_pad_control_name(c);
+            float d = th * 1.5f, gap = th * 0.5f;
+            float tw = (float)text_w(ctx, fn, font, sc), lw = nm ? (float)text_w(ctx, nm, font, sc) : d;
+            float w = lw + gap + tw, x = side ? edge + 6.0f * fx : edge - 6.0f * fx - w;
+            if (nm)
+                put_text(ctx, nm, (int)x, (int)(cy - th / 2), font, sc);
+            else
+                pr_draw(cell, x + d / 2, cy, d);
+            put_text(ctx, fn, (int)(x + lw + gap), (int)(cy - th / 2), font, sc);
+            /* the line: from the label's edge to the control, a dot there */
+            float ax, a;
+            gta2_pad_anchor(kind, id, &ax, &a);
+            ax = px + ax * pw, a = py + a * ph;
+            float lx = edge, ly = cy, dx = ax - lx, dy = a - ly, len = sqrtf(dx * dx + dy * dy);
+            if (len > 1) {
+                float hw = 0.8f * fy, nx = -dy / len * hw, ny = dx / len * hw;
+                float q[8] = { lx + nx, ly + ny, ax + nx, a + ny, ax - nx, a - ny, lx - nx, ly - ny };
+                gbh_port_atlas_quad4(NULL, q, 0, 0, 0, 0, 0xE078BEC8u);
+            }
+            gbh_port_rect(ax - 2.0f * fy, a - 2.0f * fy, 4.0f * fy, 4.0f * fy, 0xFF8CE1F0u);
+        }
     }
     const char *v = g_pv_car ? "<  IN A CAR  >" : "<  ON FOOT  >";
     put_text(ctx, v, (sw - text_w(ctx, v, hi, title_sc)) / 2, (int)(410 * fy), hi, title_sc);
@@ -2040,7 +2129,6 @@ static void draw_padview(X86Ctx *ctx, int sw, int sh, uint16_t font, uint16_t hi
  * In every menu, at the bottom right: line 1 CONFIRM and BACK, line 2 (pages that have them) CLEAR and DEFAULT, the
  * symbols of a column one above the other. The device used last decides the symbols: the keyboard's keys, or the
  * pad's own buttons (Xbox A B X Y, PlayStation's four shapes, Nintendo's B A Y X - by their place on the pad). */
-enum { HD_KEYS, HD_XBOX, HD_PS, HD_NIN };
 enum { HB_SOUTH, HB_EAST, HB_WEST, HB_NORTH };   /* CONFIRM, BACK, CLEAR, DEFAULT */
 /* The symbols: Kenney's "Input Prompts" (CC0, www.kenney.nl) in one atlas, src/gta2_prompts.h (tools/make_prompts.py).
  * A cell's picture fills about 3/4 of it: drawn at SYM_D times the text's height, a symbol is a little taller than
@@ -3277,6 +3365,8 @@ static const char *const k_station_info[12][2] = {
     { "CHRISTIAN ROCK, SOFT ROCK AND TRADITIONAL GOSPEL", "" },   /* 10: KGBH's pair in Industrial */
     { "CLASSIC ROCK AND TECHNO", "" },   /* 11: heard: psychedelic / acid sounds */
 };
+
+const char *gta2_radio_station_name(uint32_t n) { return n >= 1 && n < 12 ? k_station_name[n] : ""; }
 
 void gta2_radio_label_draw(X86Ctx *ctx)
 {

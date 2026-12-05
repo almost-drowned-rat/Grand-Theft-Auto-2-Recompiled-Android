@@ -19,6 +19,8 @@
 #include "media/media_playlist.h"
 #include "media/media_scan.h"
 #include "gta2_mixtape.h"
+#include "gta2_uisfx.h"
+#include <SDL3/SDL.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -305,8 +307,68 @@ void gta2_radio_cycle(X86Ctx *ctx, void (*gen)(X86Ctx *, uint8_t *), uint8_t *ba
 }
 
 /* before the volume / static step (sub_004B1E40): no static while MIXTAPE plays */
+int gta2_radio_static(void);   /* gta2_radio.c */
+
+/* ---- the RADIO's noise between stations (assets/sfx/radio_noise.wav, CC0; maintainer 2026-12-05: the +10 dB one,
+ * "darf ruhig etwas lauter als die Musik sein") - on the music channel, the game's station muted meanwhile ---- */
+#define NOISE_GAIN 1.4f   /* over the MUSIC VOLUME */
+static int16_t *g_nz;
+static uint32_t g_nz_n, g_nz_rate;
+static double g_nz_pos;
+static int g_noise;
+
+static int noise_load(void)
+{
+    if (g_nz)
+        return 1;
+    SDL_AudioSpec sp;
+    Uint8 *buf = NULL;
+    Uint32 len = 0;
+    SDL_IOStream *io = SDL_IOFromConstMem(k_noise_wav, sizeof k_noise_wav);
+    if (!io || !SDL_LoadWAV_IO(io, true, &sp, &buf, &len) || sp.format != SDL_AUDIO_S16LE || sp.channels != 1) {
+        wr_log("radio: the noise did not load (%s)", SDL_GetError());
+        if (buf)
+            SDL_free(buf);
+        return 0;
+    }
+    g_nz = (int16_t *)buf;
+    g_nz_n = len / 2u;
+    g_nz_rate = (uint32_t)sp.freq;
+    return g_nz_n > 1;
+}
+
+static long noise_feed(int16_t *out, long frames)   /* 44100 Hz stereo from the loop, linear */
+{
+    double step = (double)g_nz_rate / 44100.0;
+    for (long i = 0; i < frames; i++) {
+        uint32_t a = (uint32_t)g_nz_pos, b = a + 1 < g_nz_n ? a + 1 : 0;
+        float f = (float)(g_nz_pos - a);
+        float v = ((float)g_nz[a] * (1.0f - f) + (float)g_nz[b] * f) * NOISE_GAIN;
+        int16_t s = (int16_t)(v > 32767.0f ? 32767.0f : v < -32768.0f ? -32768.0f : v);
+        out[2 * i] = out[2 * i + 1] = s;
+        g_nz_pos += step;
+        if (g_nz_pos >= (double)g_nz_n)
+            g_nz_pos -= (double)g_nz_n;
+    }
+    return frames;
+}
+
+static void noise(int on)
+{
+    if (on == g_noise || (on && !noise_load()))
+        return;
+    g_noise = on;
+    wr_audio_music(on ? noise_feed : NULL);
+}
+
+int gta2_radio_noise_on(void) { return g_noise; }
+
 void gta2_radio_before_volume(void)
 {
+    if (gta2_radio_static()) {   /* the RADIO between stations: the noise, the game's station muted (gta2_manual.c) */
+        wr_wr8(MGR + 0x5506, 0);
+        return;
+    }
     if (g_audible) {
         wr_wr8(MGR + 0x5506, 0);
         wr_wr8(MGR + 0x54F6, 0x7F);
@@ -332,15 +394,49 @@ void gta2_radio_after_tick(void)
         return;
     }
     hold(0);
-    int listen = tuned && !paused;
+    int listen = tuned && !paused && !gta2_radio_static();
     {   /* the game station now (1..11), 0 = none / MIXTAPE: for its info label */
         uint8_t slot = wr_rd8(m + 0x54F7);
         g_station = !g_mix_on && in == 1 && slot < 5 ? wr_rd32(m + 0x5468 + slot * 0x1Cu + 0x0C) : 0;
     }
+    int nz = gta2_radio_static() && in == 1 && !paused;
+    if (!nz)
+        noise(0);
     if (listen)
         gta2_mixtape_volume((float)wr_rd8(m + 0x25) / 127.0f);
     gta2_mixtape_listen(listen);
     g_audible = listen;
+    if (nz) {
+        gta2_mixtape_volume((float)wr_rd8(m + 0x25) / 127.0f);
+        noise(1);
+    }
+}
+
+/* ---- for the RADIO (gta2_radio.c) ---- */
+int gta2_radio_live(void)
+{
+    uint8_t slot = wr_rd8(MGR + 0x54F7);
+    return wr_rd8(0x0066BEECu) && wr_rd8(MGR + 0x54F5) == 1 && slot < 5;
+}
+int gta2_radio_have_mixtape(void) { return g_have; }
+int gta2_radio_now(void)
+{
+    if (!gta2_radio_live())
+        return -1;
+    return g_mix_on ? 5 : wr_rd8(MGR + 0x54F7);
+}
+uint32_t gta2_radio_slot_station(int k)
+{
+    if (k < 0 || k > 4)
+        return 0;
+    uint32_t s = MGR + 0x5468 + (uint32_t)k * 0x1Cu;
+    uint32_t n = wr_rd32(s + 0x0C);
+    return wr_rd8(s) && n >= 1 && n <= 11 ? n : 0;
+}
+void gta2_radio_request(int dir)
+{
+    wr_wr8(MGR + 0x5504, (uint8_t)dir);
+    g_key_dir = dir;
 }
 
 /* the radio stopped (sub_004B1D80: level end, frontend) */
@@ -349,5 +445,6 @@ void gta2_radio_stopped(void)
     g_mix_on = 0;
     g_audible = 0;
     g_mix_car = 0;
+    noise(0);
     gta2_mixtape_listen(0);
 }

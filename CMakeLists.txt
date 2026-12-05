@@ -57,6 +57,8 @@ set(GTA2_PORT_SOURCES
     src/gta2_mpui.c
     src/gta2_state.c
     src/gta2_feel.c
+    src/gta2_wheel.c
+    src/gta2_radio.c
     src/gta2_gameplay.c
     src/gta2_shaders.c
     src/gta2_padview.c

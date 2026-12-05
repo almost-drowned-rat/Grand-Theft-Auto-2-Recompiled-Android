@@ -51,7 +51,7 @@ static void stick_xy(int which, float *x, float *y)
     if (which == 1)
         wr_pad_stick(x, y);
     else if (which == 2)
-        wr_pad_stick_right(x, y);
+        gta2_rstick(x, y);
 }
 static int pedals_active(void) { return single_player() && (gta2_gas_analogue() || gta2_brake_analogue()); }
 

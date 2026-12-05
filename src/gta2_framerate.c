@@ -23,12 +23,14 @@
 #include "wr.h"
 #include "gta2_options.h"
 #include "gta2_framerate.h"
+#include "gta2_wheel.h"
 #include "mods/gta2_mods.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-#define TICK_NS 33000000ll
+#define TICK_NS ((int64_t)g_gta2_tick_ms * 1000000ll)   /* 33 ms; longer in WEAPON WHEEL's slow motion */
+extern uint32_t g_gta2_tick_ms;   /* gta2_manual.c */
 #define ANG_TURN 1440            /* Ang16: 4 per degree */
 #define CAM_BYTES 0xBC           /* the camera struct (the tick copies 0x2F dwords, 0x004A80CF) */
 #define CACHE_BYTES 0x4C         /* a sprite's corner cache: corners +0xC..+0x28, rect +0x30..+0x44, valid +0x48 */
@@ -56,7 +58,8 @@ int gta2_fps_target(void)
 /* The port draws the game (60 / 120, single player, the limiter on). */
 int gta2_fps_owned(void)
 {
-    return gta2_fps_target() > 30 && wr_rd32(0x005EB4FCu) && !wr_rd32(0x00673E2Cu) && wr_rd8(0x00595010u);
+    /* at 30 too while WEAPON WHEEL's slow motion runs: the game would draw once a (four times longer) tick */
+    return (gta2_fps_target() > 30 || gta2_wheel_slow()) && wr_rd32(0x005EB4FCu) && !wr_rd32(0x00673E2Cu) && wr_rd8(0x00595010u);
 }
 
 static int32_t lerp(int32_t a, int32_t b, float t) { return a + (int32_t)((float)(b - a) * t); }
@@ -116,7 +119,7 @@ static uint64_t frame_moment(uint64_t now)
 static float alpha_at(uint64_t t)
 {
     uint32_t next = wr_rd32(0x00662748u);
-    int64_t tick_ns = ((int64_t)(int32_t)(next - 60000u) - 33) * 1000000ll;   /* wr_time_ms = 60000 + ns / 1e6 */
+    int64_t tick_ns = ((int64_t)(int32_t)(next - 60000u) - (int64_t)g_gta2_tick_ms) * 1000000ll;   /* wr_time_ms = 60000 + ns / 1e6 */
     float a = (float)((int64_t)t - tick_ns) / (float)TICK_NS;
     return a < 0 ? 0 : a > 1 ? 1 : a;
 }

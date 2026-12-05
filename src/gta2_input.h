@@ -49,6 +49,12 @@ int  gta2_brake_on_lt(void);     /* brake / reverse is mapped to L2: analogue to
 void gta2_camera_keys(void);   /* CAMERA KEYS: once per frame in play */
 int  gta2_map_key_pressed(void);   /* OPEN MAP: 1 on its press (every pause-menu step) */
 void gta2_keys_apply(void);
+int  gta2_wheel_button(int *shared);   /* WEAPON WHEEL's controller button held; *shared: PREVIOUS WEAPON on it too */
+int  gta2_radio_button(int *shared);   /* RADIO WHEEL's button / key held; *shared: RADIO NEXT on it too */
+int  gta2_izoom_on(void);   /* INSTANT ZOOM switched on */
+int  gta2_wheel_key_held(void);        /* WEAPON WHEEL's key held */
+void gta2_wheel_step_keys(int *next, int *prev);   /* NEXT / PREVIOUS WEAPON held (the wheel's paging) */
+int  gta2_rstick(float *x, float *y);   /* the right stick for the game's uses: still while the wheel is open */
 /* CONTROL OVERVIEW rows: function, "controller   |   keyboard" for the schemes in use */
 int  gta2_overview_count(void);
 const char *gta2_overview_label(int i);

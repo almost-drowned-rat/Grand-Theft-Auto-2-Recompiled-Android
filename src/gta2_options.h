@@ -92,6 +92,11 @@ enum {
     OPT_PAUSE_BACK,        /* DARK / CLEAR / BORDER: the pause menu's background (maintainer 2026-12-03) */
     OPT_CAMERA_SPEED,      /* OFF / 0.8X .. 2.0X: in a car the view glides out to this at top speed (issue #18) */
     OPT_AUTOSAVE,          /* OFF / ON: with SAVE ANYWHERE, an autosave when a job starts (LOAD GAME > AUTOSAVE) */
+    OPT_RADIO_REMEMBER,    /* OFF / ON: getting in a car keeps the station heard last, MIXTAPE too (maintainer 2026-12-05) */
+    OPT_RADIO_DOUBLE,      /* OFF / ON: RADIO WHEEL on its own button - a double press is the next station (2026-12-05) */
+    OPT_RADIO_STYLE,       /* KNOB / LIST: how the RADIO picks (maintainer 2026-12-05) */
+    OPT_ZOOM_SPEED,        /* 0.25X .. 5.0X: how fast the camera zooms in and out (maintainer 2026-12-05) */
+    OPT_IZOOM, OPT_IZOOM_CAR, /* INSTANT ZOOM's factor on foot / in a car, 0.6X .. 2.0X (maintainer 2026-12-05) */
     OPT_COUNT
 };
 

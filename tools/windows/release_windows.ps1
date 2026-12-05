@@ -32,10 +32,18 @@ param(
     [Parameter(Mandatory)][string]$SitePackages,
     [Parameter(Mandatory)][string]$Librashader,
     [Parameter(Mandatory)][string]$LibrashaderLicence,
-    [int]$Jobs = 4
+    [int]$Jobs = 4,
+    [string]$NetverOk = $env:NETVER_OK
 )
 $ErrorActionPreference = 'Stop'
 if ($Release.Length -gt 32) { throw "-Release: at most 32 bytes" }
+# the network version (tools/check_netver.sh, as release_linux.sh): world-relevant changes since the last release tag
+# need a raised GTA2_MP_PROTO; -NetverOk "<why>" (or NETVER_OK) passes it by hand after checking
+$sh = (Get-Command sh -ErrorAction SilentlyContinue).Source
+if (-not $sh) { $sh = 'C:\Program Files\Git\bin\sh.exe' }
+$netver = (Join-Path $PSScriptRoot '..\check_netver.sh') -replace '\\', '/'
+if ($NetverOk) { & $sh $netver --ok $NetverOk } else { & $sh $netver }
+if ($LASTEXITCODE -ne 0) { throw "release stopped: network version (tools/check_netver.sh)" }
 # vA.B.C, or vA.B.C-N for a release replaced under the same tag: the launcher unpacks its payload and builds again
 # whenever this text differs from the installed one (tools\release.txt, build\stamp.txt), so a replaced zip needs -N
 if ($Release -notmatch '^v(\d+\.\d+\.\d+)(-\d+)?$') { throw "-Release: vA.B.C or vA.B.C-N" }
@@ -177,7 +185,7 @@ $link = @('link', '--target=x86_64-w64-mingw32', '-fuse-ld=lld', '-static', '-mw
           '-Wl,--whole-archive', '{TOOLS}/lib/libgta2_port.a', '-Wl,--no-whole-archive',
           '{TOOLS}/lib/libwinrecomp_rt.a', '{TOOLS}/lib/libxbox_shaderpack.a', '{TOOLS}/lib/gta2_res.o',
           '{TOOLS}/lib/libSDL3.dll.a', '-lm', '-lpthread', '-lkernel32', '-luser32', '-lgdi32', '-lwinspool',
-          '-lshell32', '-lole32', '-loleaut32', '-luuid', '-lcomdlg32', '-ladvapi32', '-o', '{OUT}')
+          '-lshell32', '-lole32', '-loleaut32', '-luuid', '-lcomdlg32', '-ladvapi32', '-lws2_32', '-o', '{OUT}')
 $build = @('# the game''s compile and link (tools/windows/release_windows.ps1)', ($cc -join $T),
            "glob${T}{WORK}/gen/gta2/src${T}.c", "glob${T}{WORK}/gen/bink/src${T}.c", ($link -join $T),
            "copy${T}{TOOLS}/lib/SDL3.dll${T}{DATA}/SDL3.dll",

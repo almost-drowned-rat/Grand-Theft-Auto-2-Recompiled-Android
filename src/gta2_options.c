@@ -102,6 +102,11 @@ static const char *const v_arrows[] = { "0", "1", "near", "map", "both" };
 static const char *const v_camdist[] = { "0.6", "0.8", "1", "1.25", "1.5", "1.75", "2" };
 static const char *const l_camdist[] = { "0.6X", "0.8X", "1.0X", "1.25X", "1.5X", "1.75X", "2.0X" };
 /* DISTANCE AT SPEED (issue #18): index c > 0 = the same factor as v_camdist[c] */
+/* ZOOM SPEED (maintainer 2026-12-05): the camera's zoom glide this many times as fast */
+static const char *const v_zoomspd[] = { "0.25", "0.5", "0.75", "1", "1.5", "2", "3", "4", "5" };
+static const char *const l_zoomspd[] = { "0.25X", "0.5X", "0.75X", "1.0X", "1.5X", "2.0X", "3.0X", "4.0X", "5.0X" };
+static const char *const v_radiostyle[] = { "knob", "list" };
+static const char *const l_radiostyle[] = { "TUNE KNOB", "LIST" };
 static const char *const v_camspeed[] = { "off", "0.8", "1", "1.25", "1.5", "1.75", "2" };
 static const char *const l_camspeed[] = { "OFF", "0.8X", "1.0X", "1.25X", "1.5X", "1.75X", "2.0X" };
 static const char *const v_pback[] = { "dark", "clear" };   /* BORDER dropped (maintainer 2026-12-03) */
@@ -314,6 +319,13 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_PAUSE_MAP]      = { "PAUSE MAP", "minimap_pause_map", 2, v_onoff, l_onoff, 1, apply_nothing },
     /* DARK as before; CLEAR: the game undimmed, no panel; BORDER: a black frame round the lines (maintainer 2026-12-03) */
     /* issue #18 (parabolee): a second distance for fast driving, the view glides there with the speed - no swing */
+    /* INSTANT ZOOM (maintainer 2026-12-05): its button (CUSTOM MAPPING, no default) glides to this and back */
+    [OPT_RADIO_DOUBLE]   = { "DOUBLE PRESS NEXT STATION", "radio_double_click", 2, v_onoff, l_onoff, 1, apply_nothing },
+    [OPT_RADIO_STYLE]    = { "RADIO TUNING", "radio_style", 2, v_radiostyle, l_radiostyle, 1, apply_nothing },   /* LIST (maintainer 2026-12-05) */
+    [OPT_RADIO_REMEMBER] = { "REMEMBER RADIO STATION", "radio_remember", 2, v_onoff, l_onoff, 0, apply_nothing },
+    [OPT_ZOOM_SPEED]     = { "ZOOM SPEED", "zoom_speed", 9, v_zoomspd, l_zoomspd, 5, apply_nothing },
+    [OPT_IZOOM]          = { "ZOOM TO FACTOR ON FOOT", "zoom_to_factor", 7, v_camdist, l_camdist, 6, apply_nothing },
+    [OPT_IZOOM_CAR]      = { "ZOOM TO FACTOR IN A CAR", "zoom_to_factor_car", 7, v_camdist, l_camdist, 0, apply_nothing },
     [OPT_CAMERA_SPEED]   = { "DISTANCE AT SPEED", "camera_distance_speed", 7, v_camspeed, l_camspeed, 6, apply_nothing },
     [OPT_PAUSE_BACK]     = { "PAUSE BACKGROUND", "pause_background", 2, v_pback, l_pback, 1, apply_nothing },   /* CLEAR (maintainer 2026-12-03) */
     [OPT_NAV_ARROWS]     = { "NAVIGATION ARROWS", "minimap_arrows", 5, v_arrows, l_arrows, 3, apply_nothing },   /* ON MINIMAP (maintainer 2026-12-03) */
@@ -429,6 +441,21 @@ void opt_load_all(void)
         wr_settings_set("camera_pan", v_onoff[1]);
         wr_settings_set("controls_reset_20261205", "done");
         wr_log("options: controller reset once to MODERN, CAMERA PAN on (release 2026-12-05)");
+    }
+    /* v1.3.1 (maintainer 2026-12-05: the new standards for everyone, once): the controller back on its scheme's default
+     * (MODERN; Android MODERN 2) and every camera and RADIO option on its default; CUSTOM's own buttons and the
+     * profiles stay stored - switching back finds them */
+    if (!wr_settings_get("settings_reset_131", NULL)) {
+        static const int k_reset[] = { OPT_CONTROL_SCHEME, OPT_MANUAL_CAMERA, OPT_CAMERA_DISTANCE, OPT_CAMERA_DISTANCE_CAR,
+                                       OPT_CAMERA_SPEED, OPT_ZOOM_SPEED, OPT_IZOOM, OPT_IZOOM_CAR, OPT_CAMERA_PAN,
+                                       OPT_RADIO_STYLE, OPT_RADIO_REMEMBER, OPT_RADIO_DOUBLE };
+        for (size_t i = 0; i < sizeof k_reset / sizeof k_reset[0]; i++) {
+            int id = k_reset[i];
+            g_val[id] = id == OPT_CONTROL_SCHEME ? SCHEME_DEF : g_def[id].def;
+            wr_settings_set(g_def[id].key, g_def[id].values[g_val[id]]);
+        }
+        wr_settings_set("settings_reset_131", "done");
+        wr_log("options: controller, camera and RADIO reset once to the new defaults (v1.3.1)");
     }
     /* DAY / NIGHT: the DAY LENGTH of before (24 / 48 / 96), and the PRESET "1" / "2" / "3" of v1.1.0 (the same three),
      * become the presets of those lengths (index 1 / 2 / 3; 0 = the new 12 minutes); a preset sets the four lengths */

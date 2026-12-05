@@ -14,6 +14,8 @@
 #include "gta2_text.h"
 #include "gta2_radar.h"
 #include "gta2_input.h"
+#include "gta2_wheel.h"
+#include "gta2_radio.h"
 #include "gta2_daynight.h"
 #include "gta2_state.h"
 #include "gta2_options.h"
@@ -608,6 +610,14 @@ void sub_004C71B0(RECOMP_PARAMS)   /* (type, frame, x, ...) */
         g_esp += 4 + 0x24;
         return;
     }
+    if (MEM32(g_esp) == 0x004C9AACu && MEM32(g_esp + 4) == 6) {   /* the HUD's weapon picture */
+        int f = gta2_wheel_hud_frame(MEM32(g_esp + 8));
+        if (f < 0) {
+            g_esp += 4 + 0x24;
+            return;
+        }
+        MEM32(g_esp + 8) = (uint32_t)f;
+    }
     hud_anchor(ctx, 12);
     sub_004C71B0_gen(ctx, base);
 }
@@ -794,7 +804,7 @@ static void gta2_turret_pre(X86Ctx *ctx)
         world = wr_settings_get_int("turret_world", 0) ? 1 : 0;
 
     float rx = 0, ry = 0;
-    wr_pad_stick_right(&rx, &ry);
+    gta2_rstick(&rx, &ry);
     float mag = sqrtf(rx * rx + ry * ry);
     if (mag < 0.3f)   /* the dead zone: it stays, nothing fires */
         return;
@@ -1006,6 +1016,8 @@ void sub_004CA440(RECOMP_PARAMS)   /* draws the HUD each frame (thiscall HUD) */
         gta2_sprint_bar_draw();       /* SPRINT BAR: stamina, on foot */
         gta2_pan_arrows_draw();       /* ANALOGUE: the pan arrows */
     }
+    gta2_wheel_draw(ctx);             /* WEAPON WHEEL while its button is held */
+    gta2_radio_draw(ctx);             /* RADIO while RADIO NEXT is held */
     gta2_pause_draw(ctx);
     ctx->r_eax = eax;
 }
@@ -1664,7 +1676,7 @@ void sub_004B1E40(RECOMP_PARAMS)   /* radio volume / static per tick: the game s
 {
     gta2_radio_before_volume();
     sub_004B1E40_gen(ctx, base);
-    if (gta2_mixtape_audible()) {
+    if (gta2_mixtape_audible() || gta2_radio_noise_on()) {
         uint32_t r[6] = { ctx->r_eax, ctx->r_ecx, ctx->r_edx, ctx->r_ebx, ctx->r_esi, ctx->r_edi };
         uint32_t a[2] = { 0, 0 };   /* slot 0, volume 0 */
         ctx->r_ecx = 0x0066C950u;
@@ -1679,6 +1691,7 @@ void sub_004B2D50(RECOMP_PARAMS)   /* the radio's tick */
 {
     sub_004B2D50_gen(ctx, base);
     gta2_radio_after_tick();
+    gta2_radio_tick(ctx);   /* RADIO: tuning, REMEMBER RADIO STATION */
 }
 
 extern void sub_004B1D80_gen(RECOMP_PARAMS);
@@ -1730,4 +1743,15 @@ void sub_004C2620(RECOMP_PARAMS)   /* the GXT object's ctor (thiscall): it accep
     uint32_t self = ctx->r_ecx;
     sub_004C2620_gen(ctx, base);
     gta2_text_after_gxt_ctor(self);
+}
+
+/* the game's tick length (thiscall Game, ms in eax; 33, read at 0x00462B27 for the next tick's time): WEAPON WHEEL's
+ * slow motion stretches it in single player (gta2_wheel.c); the frame blend follows (gta2_framerate.c) */
+extern void sub_0045A460_gen(RECOMP_PARAMS);
+uint32_t g_gta2_tick_ms = 33;
+void sub_0045A460(RECOMP_PARAMS)
+{
+    sub_0045A460_gen(ctx, base);
+    ctx->r_eax = gta2_wheel_tick_ms(ctx->r_eax);
+    g_gta2_tick_ms = ctx->r_eax ? ctx->r_eax : 33;
 }

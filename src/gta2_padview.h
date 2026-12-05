@@ -5,11 +5,12 @@
 
 enum { PV_LT, PV_LB, PV_LSTICK, PV_L3, PV_DPAD, PV_SELECT, PV_RT, PV_RB, PV_Y, PV_B, PV_A, PV_X, PV_RSTICK, PV_R3,
        PV_START, PV_N };
-#define PV_LX 186   /* left labels end here (game screen units, 640 wide) */
-#define PV_RX 454   /* right labels start here */
+enum { PV_PAD_XBOX, PV_PAD_PS, PV_PAD_NIN, PV_PAD_KINDS };
 
-typedef struct pv_item { int id, ax, ay, right, ly; } pv_item;   /* control, its point, side, label row */
-extern const pv_item g_pv_items[PV_N];
-
-const uint32_t *gta2_pad_picture(void);   /* 640x480 RGBA, made once */
+/* the pad's picture (an atlas, alpha) and its width / height; NULL if it did not load */
+void *gta2_pad_picture(int kind, float *aspect);
+/* a control's point on the picture, 0..1 of its width / height */
+void gta2_pad_anchor(int kind, int id, float *x, float *y);
+/* the control's side: 1 = its label on the right */
+int gta2_pad_right(int id);
 #endif

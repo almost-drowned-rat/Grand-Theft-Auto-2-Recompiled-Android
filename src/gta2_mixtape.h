@@ -21,4 +21,11 @@ void gta2_radio_after_tick(void);
 void gta2_radio_stopped(void);
 uint32_t gta2_radio_station(void);
 void gta2_radio_test_init(void);   /* GTA2_RADIO_TEST=1 */
+/* the RADIO (gta2_radio.c): the transmitter slots and a key-like change request */
+int  gta2_radio_live(void);            /* in a car with the radio on (not police / no-radio cars) */
+int  gta2_radio_have_mixtape(void);
+int  gta2_radio_now(void);             /* the slot playing 0..4, 5 = MIXTAPE, -1 none */
+uint32_t gta2_radio_slot_station(int k);   /* the station number n of slot k, 0 unused */
+int  gta2_radio_noise_on(void);       /* the RADIO's noise plays: the game's station muted */
+void gta2_radio_request(int dir);      /* 1 next, 2 previous: as a key press (MIXTAPE in the cycle) */
 #endif

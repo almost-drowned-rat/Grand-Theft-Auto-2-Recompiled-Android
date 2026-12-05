@@ -533,7 +533,7 @@ void gta2_pan_post(void)
         return;
     }
     float rx = 0, ry = 0;
-    wr_pad_stick_right(&rx, &ry);
+    gta2_rstick(&rx, &ry);
     float st[2] = { rx, -ry };   /* + = right, + = up (the stick's y is down-positive) */
     static int sign[2];          /* offset's sign for "right" / "up", 0 = not learned yet */
     static int logged;
@@ -586,7 +586,7 @@ void gta2_pan_arrows_draw(void)
     if (shown <= 0.0f)
         return;
     float rx = 0, ry = 0;
-    wr_pad_stick_right(&rx, &ry);
+    gta2_rstick(&rx, &ry);
     float sw = (float)g_gfx.w, sh = (float)g_gfx.h;
     float s = floorf(sh * 0.045f), m = floorf(sh * 0.05f);
     float push[4] = { ry < 0 ? -ry : 0, ry > 0 ? ry : 0, rx < 0 ? -rx : 0, rx > 0 ? rx : 0 };   /* up down left right */
