@@ -2179,47 +2179,8 @@ static int hint_device(void)
 /* ---- the on-screen keyboard (gta2_osk.c): a name / the join code typed with a controller (maintainer 2026-12-05) -
  * A types the key, Square deletes (as before), Y finishes, B goes back; the key hints show them. A real key typed
  * hides it again. */
-#if defined(__ANDROID__)
-/* Android: the touch controls are a virtual gamepad ("GTA 2 touch controls", jni/app/touchpad.c) - typing with them
- * belongs to Android's own keyboard (gta2_manual.c starts it), only a real controller gets ours (maintainer
- * 2026-12-05: the controller keyboard came up instead of Android's). The pad that pressed or moved last decides. */
-static SDL_AtomicInt g_last_pad_touch;
-static bool SDLCALL last_pad_watch(void *u, SDL_Event *e)
-{
-    (void)u;
-    SDL_JoystickID id = 0;
-    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
-        id = e->gbutton.which;
-    else if (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && (e->gaxis.value > 12000 || e->gaxis.value < -12000))
-        id = e->gaxis.which;
-    if (id) {
-        const char *n = SDL_GetGamepadNameForID(id);
-        SDL_SetAtomicInt(&g_last_pad_touch, n && !strcmp(n, "GTA 2 touch controls"));
-    }
-    return true;
-}
-static int last_pad_is_touch(void)
-{
-    static int watching;
-    if (!watching) {
-        SDL_AddEventWatch(last_pad_watch, NULL);
-        watching = 1;
-        int n = 0;   /* nothing pressed yet: touch, when the touch controls are the only pad */
-        SDL_JoystickID *ids = SDL_GetGamepads(&n);
-        const char *nm = ids && n == 1 ? SDL_GetGamepadNameForID(ids[0]) : NULL;
-        SDL_SetAtomicInt(&g_last_pad_touch, nm && !strcmp(nm, "GTA 2 touch controls"));
-        SDL_free(ids);
-    }
-    return SDL_GetAtomicInt(&g_last_pad_touch);
-}
-#endif
-
 int gta2_menu_osk_visible(void)
 {
-#if defined(__ANDROID__)
-    if (last_pad_is_touch())
-        return 0;
-#endif
     return (g_name_editing || gta2_mp_editing()) && hint_device() != HD_KEYS;
 }
 
