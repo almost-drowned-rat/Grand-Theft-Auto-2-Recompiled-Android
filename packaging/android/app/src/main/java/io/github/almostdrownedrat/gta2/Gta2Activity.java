@@ -390,19 +390,13 @@ public class Gta2Activity extends SDLActivity {
         };
     }
 
-    /** Edit touch controls: the editor, size, opacity, single buttons, the left stick and its sensitivity. */
+    /** Edit touch controls: Button size (editor + all), opacity, single buttons, the left stick and its sensitivity. */
     private SideMenu.Page editPage() {
         return new SideMenu.Page() {
             public String title() { return "Edit touch controls"; }
             public java.util.List<SideMenu.Item> items() {
                 java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
-                l.add(new SideMenu.Item("Move and resize touch controls") {
-                    @Override void run() { mMenu.close(); mOverlay.setEditing(true); }
-                });
-                l.add(new SideMenu.Item("Button size") {       // all buttons, 50-150 %
-                    @Override String value() { return pct(mOverlay.getScale()); }
-                    @Override void step(int d) { mOverlay.setScale(Math.max(0.5f, Math.min(1.5f, mOverlay.getScale() + 0.25f * d))); }
-                });
+                l.add(new SideMenu.Item("Button size") { @Override void run() { mMenu.push(sizePage()); } });
                 l.add(new SideMenu.Item("Opacity") {           // 10-100 % in steps of 10 (issue #6)
                     @Override String value() { return mOverlay.getOpacity() + " %"; }
                     @Override void step(int d) {
@@ -421,6 +415,24 @@ public class Gta2Activity extends SDLActivity {
                         float v = Math.round((mOverlay.getSensitivity() + 0.25f * d) * 4f) / 4f;
                         mOverlay.setSensitivity(Math.max(1f, Math.min(3f, v)));
                     }
+                });
+                return l;
+            }
+        };
+    }
+
+    /** Button size (maintainer 2026-12-05): first the editor for single buttons, then all buttons at once. */
+    private SideMenu.Page sizePage() {
+        return new SideMenu.Page() {
+            public String title() { return "Button size"; }
+            public java.util.List<SideMenu.Item> items() {
+                java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
+                l.add(new SideMenu.Item("Move and resize single buttons") {
+                    @Override void run() { mMenu.close(); mOverlay.setEditing(true); }
+                });
+                l.add(new SideMenu.Item("Size of all buttons") {   // 50-150 %, on top of each button's own size
+                    @Override String value() { return pct(mOverlay.getScale()); }
+                    @Override void step(int d) { mOverlay.setScale(Math.max(0.5f, Math.min(1.5f, mOverlay.getScale() + 0.25f * d))); }
                 });
                 return l;
             }
