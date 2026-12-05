@@ -405,7 +405,7 @@ public class Gta2Activity extends SDLActivity {
                     }
                 });
                 l.add(new SideMenu.Item("Show or hide single buttons") { @Override void run() { mMenu.push(hidePage()); } });
-                l.add(new SideMenu.Item("Left stick") {        // Floating = centres where the thumb lands (issue #1)
+                l.add(new SideMenu.Item("Stick position") {    // the left stick: Floating = centres where the thumb lands (issue #1)
                     @Override String value() { return mOverlay.getFixedStick() ? "Fixed" : "Floating"; }
                     @Override void step(int d) { mOverlay.setFixedStick(!mOverlay.getFixedStick()); }
                 });
