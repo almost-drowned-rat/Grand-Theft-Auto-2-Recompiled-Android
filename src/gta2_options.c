@@ -40,6 +40,12 @@ static const char *const v_aspect[] = { "4:3", "16:9", "16:10", "21:9", "AUTO" }
 #else
 #define ASPECT_DEF 0
 #endif
+/* the controller layout a new player starts on: MODERN, on Android MODERN 2 (maintainer 2026-12-05) */
+#ifdef __ANDROID__
+#define SCHEME_DEF SCHEME_MODERN2
+#else
+#define SCHEME_DEF SCHEME_MODERN
+#endif
 static const char *const v_filter[] = { "original", "nearest", "bilinear" };
 static const char *const l_filter[] = { "ORIGINAL", "NEAREST", "BILINEAR" };
 /* the logic stays at 30 ticks; 60 / 120 draw interpolated frames in between (maintainer 2026-11-26) */
@@ -48,8 +54,8 @@ static const char *const l_rate[] = { "30", "60 INTERPOLATED", "120 INTERPOLATED
 /* modern = keyboard only (the pad layout); custom = the keyboard's CUSTOM MAPPING by situation (maintainer 2026-11-27) */
 static const char *const v_kscheme[] = { "classic", "modern", "mouse", "custom" };
 static const char *const l_kscheme[] = { "CLASSIC", "MODERN", "KEYBOARD + MOUSE", "CUSTOM" };
-static const char *const v_scheme[] = { "classic", "modern", "custom" };   /* PR #7's ANALOGUE: the switches below */
-static const char *const l_scheme[] = { "CLASSIC", "MODERN", "CUSTOM" };
+static const char *const v_scheme[] = { "classic", "modern", "modern2", "custom" };   /* PR #7's ANALOGUE: the switches below */
+static const char *const l_scheme[] = { "CLASSIC", "MODERN", "MODERN 2", "CUSTOM" };
 static const char *const v_movement[] = { "classic", "modern" };   /* CUSTOM's MOVEMENT (labels: l_scheme's first two) */
 /* ANALOGUE SETTINGS (the page under CONTROLS): the car steering of the ANALOGUE scheme (gta2_feel.c turns the index into the number) */
 static const char *const v_spreset[] = { "smooth", "snappy", "heavy", "custom" };
@@ -268,7 +274,7 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_PERF_FRAMETIME] = { "FRAME TIME", NULL, 2, v_onoff, l_onoff, 0, apply_perf },
     [OPT_PERF_SPEED]     = { "GAME SPEED", NULL, 2, v_onoff, l_onoff, 0, apply_perf },
     [OPT_RADIO_HALF_RATE] = { "RADIO RATE FIX", "radio_half_rate", 2, v_onoff, l_onoff, 1, apply_radio },
-    [OPT_CONTROL_SCHEME] = { "CONTROLLER", "control_scheme", 3, v_scheme, l_scheme, SCHEME_MODERN, apply_nothing },   /* MODERN by default since 2026-12-05 */
+    [OPT_CONTROL_SCHEME] = { "CONTROLLER", "control_scheme", 4, v_scheme, l_scheme, SCHEME_DEF, apply_nothing },
     [OPT_MOVEMENT]       = { "MOVEMENT", "custom_movement", 2, v_movement, l_scheme, 1, apply_nothing },   /* CUSTOM only */
     [OPT_RUMBLE]         = { "RUMBLE", "rumble", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_KEY_SCHEME]     = { "KEYBOARD", "keyboard_scheme", 4, v_kscheme, l_kscheme, 0, apply_keys },
@@ -345,7 +351,7 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_PEDAL_FULL]     = { "FULL AT", "pedal_full", 7, v_pfull, l_pfull, 5, apply_nothing },
     [OPT_WALK_PRESET]    = { "PRESET", "walk_preset", 3, v_wpreset, l_wpreset, 2, apply_nothing },
     [OPT_WALK_DEAD]      = { "DEAD ZONE", "walk_dead", 6, v_wdead, v_wdead, 3, apply_nothing },
-    [OPT_PUNCH]          = { "PUNCH", "punch", 2, v_onoff, l_onoff, 0, apply_nothing },
+    [OPT_PUNCH]          = { "PUNCH", "punch", 2, v_onoff, l_onoff, 1, apply_nothing },   /* on by default (maintainer 2026-12-05); X / Square on foot */
     [OPT_CAMERA_PAN]     = { "CAMERA PAN", "camera_pan", 2, v_onoff, l_onoff, 1, apply_nothing },   /* on by default (maintainer 2026-12-05) */
     [OPT_STEER_PRESET]   = { "PRESET", "steer_preset", 4, v_spreset, l_spreset, 0, apply_steer_preset },
     [OPT_STEER_DEAD]     = { "DEAD ZONE", "steer_dead", 8, v_sdead, v_sdead, 3, apply_steer_value },
@@ -417,9 +423,9 @@ void opt_load_all(void)
      * layout (LOOK AROUND on L3, OPEN MAP on Select) and CAMERA PAN on, once for every player; CUSTOM's own buttons and
      * the profiles stay stored - switching back finds them */
     if (!wr_settings_get("controls_reset_20261205", NULL)) {
-        g_val[OPT_CONTROL_SCHEME] = SCHEME_MODERN;
+        g_val[OPT_CONTROL_SCHEME] = SCHEME_DEF;   /* Android: MODERN 2 */
         g_val[OPT_CAMERA_PAN] = 1;
-        wr_settings_set("control_scheme", v_scheme[SCHEME_MODERN]);
+        wr_settings_set("control_scheme", v_scheme[SCHEME_DEF]);
         wr_settings_set("camera_pan", v_onoff[1]);
         wr_settings_set("controls_reset_20261205", "done");
         wr_log("options: controller reset once to MODERN, CAMERA PAN on (release 2026-12-05)");

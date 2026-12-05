@@ -66,8 +66,9 @@ Burning people's flames (821-828) get an extra additive pass, so they glow like 
 Drawn under a person's lit sprite. Car sprites don't reach this point (2026-12-03).
 
 - **Contact shade**: four soft black copies of the silhouette, day and night.
-- **At night**: a shadow away from each of the two strongest lights on the person (three soft copies,
-  longer the further the light). The person's own lamps and fires cast none.
+- **At night**: a shadow away from each of the two strongest lights on the person (longer the further
+  the light): ten close copies fading out (three copies apart looked like three people,
+  2026-12-05); a person's shadow shorter than a car's. The person's own lamps and fires cast none.
 
 ## 5. Car fire, smoke, embers, heat haze
 

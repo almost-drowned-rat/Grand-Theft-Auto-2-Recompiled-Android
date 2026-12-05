@@ -203,6 +203,36 @@ static int ctl2_default(int i)
 }
 static int is_walk_slot(int i) { return i >= MF_WALK_UP && i <= MF_WALK_RIGHT; }
 
+/* MODERN 2 (maintainer 2026-12-05, from his own mapping; the Android default): MODERN on foot; in a car A gas, X brake /
+ * reverse, B handbrake, R2 fires, the d-pad's up / down the radio, its left / right steer too, ZOOM IN on L2 (with
+ * CAMERA ON FOOT), no CAMERA IN A CAR and no SPECIAL 3. col 0 / 1 = first / second binding */
+static int modern2_ctl(int col, int i)
+{
+    switch (i) {
+    case MC_GAS: return col ? -1 : WR_PAD_SOUTH;
+    case MC_BRAKE: return col ? -1 : WR_PAD_WEST;
+    case MC_HB: return col ? -1 : WR_PAD_EAST;
+    case MC_ATTACK: return col ? -1 : WR_PAD_RT;
+    case MC_SP3: return -1;
+    case MK_ZIN: return col ? -1 : WR_PAD_LT;
+    case MC_RADIO_NEXT: return col ? -1 : WR_PAD_DPAD_UP;
+    case MC_RADIO_PREV: return col ? -1 : WR_PAD_DPAD_DOWN;
+    case MC_CAMERA: return -1;
+    case MC_STEER_LEFT: return col ? WR_PAD_DPAD_LEFT : WR_PAD_LEFT_STICK_LEFT;
+    case MC_STEER_RIGHT: return col ? WR_PAD_DPAD_RIGHT : WR_PAD_LEFT_STICK_RIGHT;
+    default: return col ? ctl2_default(i) : k_mslot[i].ctl;
+    }
+}
+/* a layout's binding: MODERN's (k_mslot / ctl2_default) or MODERN 2's */
+static int layout_ctl(int scheme, int col, int i)
+{
+    if (scheme == SCHEME_MODERN2)
+        return modern2_ctl(col, i);
+    return col ? ctl2_default(i) : k_mslot[i].ctl;
+}
+/* CUSTOM's defaults (Y, reset, a slot never set): the layout a new player starts on - MODERN, Android MODERN 2 */
+static int custom_def(int col, int i) { return layout_ctl(opt_default(OPT_CONTROL_SCHEME), col, i); }
+
 
 static int is_dpad(int c)
 {
@@ -314,11 +344,11 @@ static void mbind_load(void)
     for (int i = 0; i < MS_N; i++) {
         char key[24];
         pkey(key, sizeof key, "mbind", i);
-        int c = stock() ? k_mslot[i].ctl : wr_settings_get_int(key, k_mslot[i].ctl);
-        g_mbind[0][i] = mslot_takes(c) ? c : k_mslot[i].ctl;
+        int c = stock() ? custom_def(0, i) : wr_settings_get_int(key, custom_def(0, i));
+        g_mbind[0][i] = mslot_takes(c) ? c : custom_def(0, i);
         pkey(key, sizeof key, "mbind2", i);
-        c = stock() ? ctl2_default(i) : wr_settings_get_int(key, ctl2_default(i));
-        g_mbind[1][i] = mslot_takes(c) ? c : ctl2_default(i);
+        c = stock() ? custom_def(1, i) : wr_settings_get_int(key, custom_def(1, i));
+        g_mbind[1][i] = mslot_takes(c) ? c : custom_def(1, i);
     }
 }
 
@@ -331,9 +361,28 @@ static int mbc(int col, int i)
         return -1;
     if (SCHEME_IS(SCHEME_CUSTOM))
         return g_mbind[col][i];
-    return col ? ctl2_default(i) : k_mslot[i].ctl;
+    return layout_ctl(opt_get(OPT_CONTROL_SCHEME), col, i);
 }
 static int mb(int i) { return mbc(0, i); }
+/* a binding changed on a fixed layout: it becomes CUSTOM, with the walking of the layout it came from. From MODERN, CUSTOM's
+ * own bindings stay (they are MODERN's until changed); from MODERN 2 its layout is copied in first, so the one change
+ * lands on MODERN 2 */
+static void to_custom(void)
+{
+    int from = opt_get(OPT_CONTROL_SCHEME);
+    opt_set(OPT_MOVEMENT, from == SCHEME_MODERN || from == SCHEME_MODERN2 ? 1 : 0);
+    if (from == SCHEME_MODERN2 && !stock()) {
+        mbind_load();
+        for (int col = 0; col < 2; col++)
+            for (int i = 0; i < MS_N; i++) {
+                char key[24];
+                pkey(key, sizeof key, col ? "mbind2" : "mbind", i);
+                g_mbind[col][i] = modern2_ctl(col, i);
+                wr_settings_set_int(key, g_mbind[col][i]);
+            }
+    }
+    opt_set(OPT_CONTROL_SCHEME, SCHEME_CUSTOM);
+}
 static int mb2(int i) { return mbc(1, i); }
 /* binding value v takes control c (CTL_RS_ANY: every direction of the right stick) */
 static int bind_is(int v, int c) { return v == c || (v == CTL_RS_ANY && is_rstick(c)); }
@@ -733,11 +782,8 @@ int gta2_bind_set_pad(int i, int control)
         return 0;
     if (control == CTL_RS_ANY && k_mslot[i].ctx != CTX_CAR)
         return 0;
-    if (!SCHEME_IS(SCHEME_CUSTOM)) {
-        /* MODERN -> CUSTOM: start from MODERN's layout (CUSTOM's own bindings are MODERN's until changed) */
-        opt_set(OPT_MOVEMENT, SCHEME_IS(SCHEME_MODERN) ? 1 : 0);
-        opt_set(OPT_CONTROL_SCHEME, SCHEME_CUSTOM);
-    }
+    if (!SCHEME_IS(SCHEME_CUSTOM))
+        to_custom();
     mbind_load();
     int col = g_col;
     /* (maintainer 2026-12-04) one button may drive several functions (e.g. NEXT WEAPON and RADIO NEXT on R1): the
@@ -838,7 +884,7 @@ void gta2_bind_defaults(int keyboard)
         for (int i = 0; i < MS_N; i++) {
             char key[24];
             pkey(key, sizeof key, col ? "mbind2" : "mbind", i);
-            g_mbind[col][i] = col ? ctl2_default(i) : k_mslot[i].ctl;
+            g_mbind[col][i] = custom_def(col, i);
             wr_settings_set_int(key, g_mbind[col][i]);
         }
 }
@@ -874,10 +920,8 @@ void gta2_bind_clear(int keyboard, int i)
     }
     if (i < 0 || i >= MS_N)
         return;
-    if (!SCHEME_IS(SCHEME_CUSTOM)) {
-        opt_set(OPT_MOVEMENT, SCHEME_IS(SCHEME_MODERN) ? 1 : 0);
-        opt_set(OPT_CONTROL_SCHEME, SCHEME_CUSTOM);
-    }
+    if (!SCHEME_IS(SCHEME_CUSTOM))
+        to_custom();
     mbind_load();
     for (int c = 0; c < 2; c++) {
         g_mbind[c][i] = -1;
@@ -920,7 +964,7 @@ void gta2_bind_default_one(int keyboard, int i)
     }
     if (i < 0 || i >= MS_N)
         return;
-    int d = col ? ctl2_default(i) : k_mslot[i].ctl;
+    int d = custom_def(col, i);
     if (d >= 0)
         gta2_bind_set_pad(i, d);
     else {

@@ -1767,11 +1767,14 @@ static void obj_shade(VkDescriptorSet set, const gvert *q, int n, uint32_t verts
         if (a < 0.03f)
             continue;
         /* the further from the light, the longer: a lamp right above makes a short one */
-        float len = (0.12f + 0.55f * d * L->inv_radius) * (car ? 1.0f : 1.4f);
+        float len = (0.12f + 0.55f * d * L->inv_radius) * (car ? 1.0f : 0.7f);
         float ux = dx / d * len * ppb, uy = dy / d * len * ppb;
-        shade_copy(set, q, 4, ux * 0.45f, uy * 0.45f, 1.02f, a * 0.45f);
-        shade_copy(set, q, 4, ux * 0.75f, uy * 0.75f, 1.05f, a * 0.35f);
-        shade_copy(set, q, 4, ux * 1.0f, uy * 1.0f, 1.08f, a * 0.25f);
+        /* one smear, not copies apart: three copies at 45 / 75 / 100 % stood as three people side by side, a
+         * person being far narrower than the shadow is long (maintainer 2026-12-05). Ten close copies, fading out */
+        for (int c = 1; c <= 10; c++) {
+            float t = (float)c / 10.0f;
+            shade_copy(set, q, 4, ux * t, uy * t, 1.0f + 0.08f * t, a * 0.16f * (1.0f - 0.7f * t));
+        }
     }
     (void)z;
 }

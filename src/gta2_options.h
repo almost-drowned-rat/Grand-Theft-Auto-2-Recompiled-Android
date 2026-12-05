@@ -112,10 +112,13 @@ int         opt_is_numeric(int id);           /* choice = a number (DAY / NIGHT'
  *   SCHEME_SLOTS()      the buttons work by function (MODERN's fixed layout or CUSTOM's own)
  *   SCHEME_MODERNISH()  the modern walking: the stick walks where it points, the right stick aims */
 #define DPRESET_CUSTOM 4   /* DAY / NIGHT > PRESET: 0..3 = PRESET 1..4 (12 / 24 / 48 / 96 min), 4 = CUSTOM */
-enum { SCHEME_CLASSIC, SCHEME_MODERN, SCHEME_CUSTOM };
+/* MODERN 2 (maintainer 2026-12-05, his own layout; the Android default): MODERN on foot, in a car A gas, X brake, B
+ * handbrake, R2 fires, the d-pad's up / down the radio (gta2_input.c modern2_ctl) */
+enum { SCHEME_CLASSIC, SCHEME_MODERN, SCHEME_MODERN2, SCHEME_CUSTOM };
 #define SCHEME_IS(v) (opt_get(OPT_CONTROL_SCHEME) == (v))
-#define SCHEME_SLOTS() (SCHEME_IS(SCHEME_MODERN) || SCHEME_IS(SCHEME_CUSTOM))
-#define SCHEME_MODERNISH() (SCHEME_IS(SCHEME_MODERN) || (SCHEME_IS(SCHEME_CUSTOM) && opt_get(OPT_MOVEMENT)))
+#define SCHEME_SLOTS() (SCHEME_IS(SCHEME_MODERN) || SCHEME_IS(SCHEME_MODERN2) || SCHEME_IS(SCHEME_CUSTOM))
+#define SCHEME_MODERNISH() (SCHEME_IS(SCHEME_MODERN) || SCHEME_IS(SCHEME_MODERN2) || \
+                            (SCHEME_IS(SCHEME_CUSTOM) && opt_get(OPT_MOVEMENT)))
 int         opt_default(int id);
 void        opt_set(int id, int c);           /* store + apply */
 int         opt_visible(int id);              /* 0: hidden on this platform */

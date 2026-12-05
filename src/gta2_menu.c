@@ -3187,8 +3187,10 @@ static void pause_draw_page(X86Ctx *ctx)
             int hh = (int)h % 24, mm = (int)((h - floor(h)) * 60.0);
             char tm[8];
             snprintf(tm, sizeof tm, "%02d:%02d", hh, mm);
-            /* small, as a line's text (maintainer 2026-12-03), level with the title's foot */
-            put_text(ctx, tm, xr - text_w(ctx, tm, P_FONT, P_FONT_SCALE), y0 - 30 - up, P_FONT, P_FONT_SCALE);
+            /* in RESUME's line at the panel's right edge, where the other pages put a line's value (maintainer
+             * 2026-12-05; was level with the title's foot) */
+            if (g_top == 0)
+                put_text(ctx, tm, xr - text_w(ctx, tm, P_FONT, P_FONT_SCALE), y0, P_FONT, P_FONT_SCALE);
         }
     }
     char v[128];
