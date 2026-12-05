@@ -2214,6 +2214,12 @@ static int last_pad_is_touch(void)
 }
 #endif
 
+/* Android's keyboard is wanted: a name or code is typed and our controller keyboard is not up (gta2_manual.c) */
+int gta2_menu_ime_wanted(void)
+{
+    return (g_name_editing || gta2_mp_editing()) && !gta2_menu_osk_visible();
+}
+
 int gta2_menu_osk_visible(void)
 {
 #if defined(__ANDROID__)
