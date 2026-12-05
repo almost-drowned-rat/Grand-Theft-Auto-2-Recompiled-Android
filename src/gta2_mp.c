@@ -12,7 +12,6 @@
  *      on exactly as after the original dialog's OK. After the game the port starts again normally.
  */
 #include "gta2_mp.h"
-#include "gta2_menu.h"
 #include "gta2_git.h"
 #include "platform/wr_net.h"
 #include "platform/wr_platform.h"
@@ -1081,8 +1080,6 @@ void gta2_mp_edit_step(const uint8_t *dik, int left, int right, int up, int down
      * last character; Left no longer does. A typing key held: the arrows this step are its echo. */
     uint8_t st[256];
     wr_keys_keyboard_dik(st);
-    if (gta2_typed_held())
-        st[gta2_typed_held()] |= 0x80;   /* Android's keyboard (gta2_manual.c) */
     st[0xD3] |= dik[0xD3];
     st[0x0E] |= dik[0x0E];
     {   /* Backspace / Delete straight from SDL: with KEYBOARD MODERN Backspace is the keyboard pad's BACK */
