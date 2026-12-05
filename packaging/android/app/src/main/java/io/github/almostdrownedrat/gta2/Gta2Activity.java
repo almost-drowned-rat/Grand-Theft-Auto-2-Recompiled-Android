@@ -332,6 +332,7 @@ public class Gta2Activity extends SDLActivity {
                 });
                 l.add(new SideMenu.Item("About and licences") { @Override void run() { mMenu.push(aboutPage()); } });
                 l.add(new SideMenu.Item("Import / Export") { @Override void run() { mMenu.push(importExportPage()); } });
+                l.add(new SideMenu.Item("Exit game") { @Override void run() { confirmExit(); } });   // maintainer 2026-12-05
                 return l;
             }
         };
@@ -349,6 +350,14 @@ public class Gta2Activity extends SDLActivity {
                 return l;
             }
         };
+    }
+
+    private void confirmExit() {
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Exit game")
+            .setMessage("Close GTA 2? Progress since your last save is lost.")
+            .setPositiveButton("Exit", (dlg, w) -> { Log.i(TAG, "[MENU] exit game"); finishAndRemoveTask(); System.exit(0); })
+            .setNegativeButton("Cancel", null).show();
     }
 
     /** Controllers: the connected pads as Android sees them (the game merges every one into its input; no swapping),

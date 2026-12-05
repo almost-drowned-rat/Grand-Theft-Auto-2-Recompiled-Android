@@ -269,7 +269,7 @@ original. After an app update the game is built again from that copy - no need t
   Enter on the keyboard confirms it.
 - **BACK** (the system back gesture / button) opens the side menu: **Back to the game**, **Controls** (Controllers with
   touch on / off, Edit touch controls: button size, opacity, single buttons, stick position; Reset touch layout), **Graphics driver**, **About and licences**,
-  **Import / Export** (Saves, Soundtracks, Shaders, Translations, Export log).
+  **Import / Export** (Saves, Soundtracks, Shaders, Translations, Export log), **Exit game**.
 - **RECOMP OPTIONS** in the game's own options menu: render resolution, texture filtering, frame rate (30 / 60 /
   120 interpolated), aspect ratio (4:3 / 16:9 / 16:10 / 21:9 / AUTO, real widescreen), V-Sync, FPS counter, enhancements
   (a **minimap** with its own switches and a map of the whole district in the pause menu, a steady manual camera, a day / night cycle, save anywhere,
