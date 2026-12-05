@@ -295,9 +295,6 @@ void sub_0045A320(RECOMP_PARAMS)
     if (wr_mem_valid(self + 0x110u, 4)) {
         uint32_t mode = MEM32(self + 0x110u);
         int want = mode == 3 || mode == 5;
-#if defined(__ANDROID__)
-        want = want || gta2_menu_ime_wanted();   /* the port's own name / code entry (profiles, MULTIPLAYER) too */
-#endif
         static int typing, hold_ret;
         uint8_t k[256];
         /* the key that opened it (Return, or a pad's A held a little longer) repeats in the entry after ~0.2 s and

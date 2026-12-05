@@ -26,6 +26,5 @@ void gta2_radio_label_draw(X86Ctx *ctx);   /* after the HUD: the MIXTAPE label *
 /* a sprite of the game's (type 4 objects, 6 the HUD's own) centred at (x, y) pixels of the game screen, Q14 scale */
 void gta2_hud_sprite(X86Ctx *ctx, uint32_t type, uint32_t frame, float x, float y, uint32_t scale);
 int gta2_menu_osk_visible(void);   /* a name / code typed with a controller: the on-screen keyboard shows */
-int gta2_menu_ime_wanted(void);   /* Android: a name / code typed without our controller keyboard - Android's shows */
 
 #endif
