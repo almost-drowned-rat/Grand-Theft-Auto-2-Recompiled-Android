@@ -52,7 +52,8 @@ public class TouchOverlay extends View {
     private final float[] cx = new float[N], cy = new float[N], r = new float[N];
     private final boolean[] hidden = new boolean[N];
     private final float[] sc = new float[N];          // per-button size (pinch in the editor), 1 = default
-    private float gscale = 1f;                        // all buttons (BACK menu > Button size)
+    private static final float DEF_SCALE = 0.5f;      // the default Button size (maintainer's layout, 0.9.0)
+    private float gscale = DEF_SCALE;                 // all buttons (BACK menu > Button size)
     private boolean fixedStick;                       // left stick: fixed at its rest place (issue #1), else floating
     private float sens = 1f;                          // stick sensitivity: full deflection after 1/sens of the radius
     private int mode = MODE_AUTO, opacity = 50;
@@ -78,18 +79,21 @@ public class TouchOverlay extends View {
     }
 
     private void defaults() {
+        // the maintainer's own layout (0.9.0, from his phone), evened out: buttons at half size (DEF_SCALE), the
+        // shoulder columns LT / LB / LS and RT / RB / RS mirrored with equal gaps, BACK / START even round the centre,
+        // A B X Y an even diamond, the right stick between the A and X rows
         float[][] d = {                      // x, y (dp; negative = from the right / bottom), radius
-            { -110, -70, 34 },  /* BTN_A */   { -50, -130, 34 },   /* BTN_B */
-            { -170, -130, 34 }, /* BTN_X */  { -110, -190, 34 },  /* BTN_Y */
-            { 70, 112, 26 },    /* LB */      { -70, 112, 26 },    /* RB */
-            { 60, -36, 26 },    /* START (x from the centre) */
-            { 70, 48, 34 },     /* LT */      { -70, 48, 34 },     /* RT */
-            { 150, -150, 70 },  /* STICK: the rest place of the floating stick */
-            { -60, -36, 26 },   /* BACK (x from the centre) */
-            { 150, -270, 24 },  /* LS */      { -300, -200, 24 },  /* RS */
+            { -82, -33, 34 },   /* BTN_A */   { -46, -69, 34 },    /* BTN_B */
+            { -118, -69, 34 },  /* BTN_X */   { -82, -105, 34 },   /* BTN_Y */
+            { 28, 129, 26 },    /* LB */      { -28, 129, 26 },    /* RB */
+            { 39, 24, 26 },     /* START (x from the centre) */
+            { 28, 95, 34 },     /* LT */      { -28, 95, 34 },     /* RT */
+            { 78, -67, 70 },    /* STICK: the rest place of the floating stick */
+            { -39, 24, 26 },    /* BACK (x from the centre) */
+            { 28, 159.5f, 24 }, /* LS */      { -28, 159.5f, 24 }, /* RS */
             { 250, -170, 22 },  /* UP */      { 250, -70, 22 },    /* DOWN */
             { 200, -120, 22 },  /* LEFT */    { 300, -120, 22 },   /* RIGHT */
-            { -300, -100, 50 }, /* RSTICK: a fixed stick */
+            { -209, -51, 50 },  /* RSTICK: a fixed stick */
         };
         for (int i = 0; i < N; i++) { cx[i] = d[i][0]; cy[i] = d[i][1]; r[i] = d[i][2]; }
     }
@@ -102,7 +106,7 @@ public class TouchOverlay extends View {
             hidden[i] = prefs.getBoolean("h" + i, hiddenByDefault(i));
             sc[i] = prefs.getFloat("s" + i, 1f);
         }
-        gscale = prefs.getFloat("gscale", 1f);
+        gscale = prefs.getFloat("gscale", DEF_SCALE);
         sens = prefs.getFloat("sens", 1f);
         fixedStick = prefs.getBoolean("fixedstick", false);
         mode = prefs.getInt("mode", MODE_AUTO);
@@ -132,7 +136,7 @@ public class TouchOverlay extends View {
 
     void resetLayout() {
         defaults();
-        gscale = 1f;
+        gscale = DEF_SCALE;
         for (int i = 0; i < N; i++) { hidden[i] = hiddenByDefault(i); sc[i] = 1f; }
         save();
         invalidate();
