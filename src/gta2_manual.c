@@ -67,6 +67,9 @@ extern void sub_00462A30_gen(RECOMP_PARAMS);
 extern uint64_t gta2_frames_presented(void);
 static int g_fps_set_catchup;   /* FRAME RATE turned the game's catch-up pacing on */
 static int g_fps_own_draw;      /* the port's own frame (FRAME RATE 60 / 120) is being drawn */
+static uint32_t g_pause_ticks;  /* logic ticks while the pause menu was open */
+int gta2_pause_open(void);      /* gta2_menu.c */
+uint32_t gta2_pause_ticks(void) { return g_pause_ticks; }
 void sub_00462A30(RECOMP_PARAMS)
 {
     {   /* the pause menu (gta2_menu.c) between two loop steps */
@@ -84,6 +87,8 @@ void sub_00462A30(RECOMP_PARAMS)
     if (next != next0)
         gta2_pan_post();   /* ANALOGUE: the look-around made snappier */
     if (next != next0) {
+        if (gta2_pause_open())
+            g_pause_ticks++;      /* DAY / NIGHT: the clock stands in the pause menu (Android #3) */
         gta2_fps_after_tick();    /* FRAME RATE: the tick's positions for interpolation */
         wr_overlay_game_tick();   /* GAME SPEED */
         gta2_traffic_tick();      /* TRAFFIC: more spawn credit */
@@ -120,6 +125,20 @@ void sub_00462A30(RECOMP_PARAMS)
         if (!MEM8(0x00673598u)) {
             MEM8(0x00673598u) = 1;
             g_fps_set_catchup = 1;
+        }
+        {   /* catch-up only for short delays: after a long stall (Android: the app in the background, the
+             * game thread stood; a PC window held by the system) the schedule lies seconds behind, and the
+             * catch-up mode would run every missed tick back to back - the game at 170-180 % until it has
+             * caught up (GTA 2 Android issue #3). More than 250 ms behind: the schedule starts again now. */
+            uint32_t now_ms = wr_time_ms();
+            int32_t behind = (int32_t)(now_ms - next);
+            if (behind > 250) {
+                static int n_rebase;
+                if (n_rebase++ < 20)
+                    wr_log("pacing: %d ms behind (a stall), the schedule starts again now", behind);
+                MEM32(0x00662748u) = now_ms;
+                next = now_ms;
+            }
         }
         uint64_t wait;
         if (gta2_fps_frame_due(&wait)) {
@@ -202,7 +221,9 @@ void sub_00461960(RECOMP_PARAMS)
 /* The on-screen keyboard (Android name entry, GTA 2 Android issue #4) sends every key as a press and a release at
  * once - the menu reads the key state once a frame and missed them. Its keys queue here and each is held down
  * for 70 ms, then 50 ms up, one after the other (read through the port's key hook, gta2_input.c dik_hook). */
+#if defined(__ANDROID__)
 static SDL_AtomicInt g_typing_on;
+#endif
 #define TYPED_N 64
 static uint8_t g_typed[TYPED_N];
 static SDL_AtomicInt g_typed_w, g_typed_r;
@@ -1095,13 +1116,12 @@ static uint32_t daylight_mask_begin(uint32_t spr, uint32_t *saved)
 extern void sub_004528A0_gen(RECOMP_PARAMS);
 void sub_004528A0(RECOMP_PARAMS)
 {
-    if (!gta2_saveany_redirect()) {
+    uint32_t sp = ctx->r_esp, out = MEM32(sp + 8);
+    char p[48];
+    if (!gta2_saveany_redirect(MEM32(sp + 4) & 0xFF, p, sizeof p)) {   /* the chosen slot (autosave or 1..10) */
         sub_004528A0_gen(ctx, base);
         return;
     }
-    uint32_t sp = ctx->r_esp, out = MEM32(sp + 8);
-    char p[40];
-    snprintf(p, sizeof p, "player\\anyslot%u.svg", MEM32(sp + 4) & 0xFF);
     if (out && wr_mem_valid(out, (uint32_t)strlen(p) + 1))
         memcpy(wr_ptr(out), p, strlen(p) + 1);
     ctx->r_esp = sp + 12;   /* the original is not called (the name is ours); ret 8: return address + both args */
@@ -1138,6 +1158,7 @@ void sub_0041EBF0(RECOMP_PARAMS)
     if (log < 0)
         log = getenv("GTA2_CAM_LOG") != NULL;
     int32_t raise = (int32_t)MEM32(pz) - (int32_t)z0;
+    gta2_camera_speed_raise = raise > 0 ? raise : 0;   /* DISTANCE AT SPEED reads the game's own speed measure */
     if (log && raise > peak) {
         peak = raise;
         wr_log("camera: speed raise peak %.3f (Q14 0x%X)", peak / 16384.0, (unsigned)peak);

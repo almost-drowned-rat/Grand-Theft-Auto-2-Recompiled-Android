@@ -54,7 +54,130 @@ static uint32_t guest_text(const char *s)
 
 static unsigned profile_slot(void) { return wr_rd8(GAME_SETUP + 0x403); }
 
-static void slot_path(char *out, size_t n) { snprintf(out, n, "player\\anyslot%u.svg", profile_slot()); }
+/* ---- the slots (maintainer 2026-12-04): AUTOSAVE (s = 0) + 10 manual slots (s = 1..10) per profile -------------
+ *   player\autoslotN.svg      the autosave, made at the phone just before a job starts (see autosave_step)
+ *   player\anyslotN_S.svg     manual slot S; the old single player\anyslotN.svg becomes slot 1 once
+ *   player\autopendN.svg      the candidate the autosave is taken from (written at a phone, kept when a job starts) */
+static void slot_name(char *out, size_t n, unsigned prof, int s, char sep)
+{
+    if (s <= 0)
+        snprintf(out, n, "player%cautoslot%u.svg", sep, prof);
+    else
+        snprintf(out, n, "player%canyslot%u_%d.svg", sep, prof, s);
+}
+
+static void host_path(char *out, size_t n, const char *rel)   /* rel with '/' */
+{
+    snprintf(out, n, "%s/%s", g_wr_paths.saves, rel);
+}
+
+static int file_exists(const char *host, SDL_Time *mtime)
+{
+    SDL_PathInfo pi;
+    if (!SDL_GetPathInfo(host, &pi) || pi.type != SDL_PATHTYPE_FILE)
+        return 0;
+    if (mtime)
+        *mtime = pi.modify_time;
+    return 1;
+}
+
+/* the old single save of this profile (v0.8.1 .. v1.1.0) becomes slot 1, once - no player loses it */
+static void migrate_old_slot(void)
+{
+    static int done_for = -1;
+    unsigned prof = profile_slot();
+    if ((int)prof == done_for)
+        return;
+    done_for = (int)prof;
+    char rel[48], oldp[1200], newp[1200];
+    snprintf(rel, sizeof rel, "player/anyslot%u.svg", prof);
+    host_path(oldp, sizeof oldp, rel);
+    slot_name(rel, sizeof rel, prof, 1, '/');
+    host_path(newp, sizeof newp, rel);
+    if (file_exists(oldp, NULL) && !file_exists(newp, NULL)) {
+        int ok = SDL_RenamePath(oldp, newp);
+        wr_log("save slots: old player/anyslot%u.svg -> slot 1 (%s)", prof, ok ? "done" : SDL_GetError());
+    }
+}
+
+int gta2_saveany_slot_used(int s)
+{
+    migrate_old_slot();
+    char rel[48], host[1200];
+    slot_name(rel, sizeof rel, profile_slot(), s, '/');
+    host_path(host, sizeof host, rel);
+    return file_exists(host, NULL);
+}
+
+int gta2_saveany_any(void)
+{
+    for (int s = 0; s <= GTA2_SAVE_SLOTS; s++)
+        if (gta2_saveany_slot_used(s))
+            return 1;
+    return 0;
+}
+
+/* RESUME SAVED STATUS on the PLAY page (maintainer 2026-12-04: "start game always loads the last saved state, as now,
+ * only that it can now be any slot"): the newest of the autosave and the 10 slots when it is newer than the church
+ * save (player\plyslotN.svg), else -1 = the game's own resume (the church save) */
+int gta2_saveany_newest(void)
+{
+    if (!opt_get(OPT_SAVE_ANYWHERE))
+        return -1;
+    migrate_old_slot();
+    unsigned prof = profile_slot();
+    char rel[48], host[1200];
+    SDL_Time best = 0, t;
+    snprintf(rel, sizeof rel, "player/plyslot%u.svg", prof);
+    host_path(host, sizeof host, rel);
+    if (file_exists(host, &t))
+        best = t;
+    int s_best = -1;
+    for (int s = opt_get(OPT_AUTOSAVE) ? 0 : 1; s <= GTA2_SAVE_SLOTS; s++) {   /* AUTOSAVE off: its old file left out */
+        slot_name(rel, sizeof rel, prof, s, '/');
+        host_path(host, sizeof host, rel);
+        if (file_exists(host, &t) && t > best) {
+            best = t;
+            s_best = s;
+        }
+    }
+    return s_best;
+}
+
+/* the slot line's value: EMPTY, or the district and when (the game font's letters: upper case, digits, : .) */
+void gta2_saveany_slot_info(int s, char *out, size_t cap)
+{
+    migrate_old_slot();
+    char rel[48], host[1200];
+    slot_name(rel, sizeof rel, profile_slot(), s, '/');
+    host_path(host, sizeof host, rel);
+    SDL_Time t = 0;
+    if (!file_exists(host, &t)) {
+        snprintf(out, cap, "EMPTY");
+        return;
+    }
+    char gmp[26] = "";
+    FILE *f = fopen(host, "rb");
+    if (f) {
+        if (fread(gmp, 1, 25, f) != 25)
+            gmp[0] = 0;
+        fclose(f);
+    }
+    gmp[25] = 0;
+    const char *area = "";
+    if (!SDL_strncasecmp(gmp, "wil", 3))
+        area = "DOWNTOWN";
+    else if (!SDL_strncasecmp(gmp, "ste", 3))
+        area = "RESIDENTIAL";
+    else if (!SDL_strncasecmp(gmp, "bil", 3))
+        area = "INDUSTRIAL";
+    static const char *const mon[12] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
+    SDL_DateTime dt;
+    if (SDL_TimeToDateTime(t, &dt, true) && dt.month >= 1 && dt.month <= 12)
+        snprintf(out, cap, "%s%s%s %02d %02d:%02d", area, *area ? "  " : "", mon[dt.month - 1], dt.day, dt.hour, dt.minute);
+    else
+        snprintf(out, cap, "%s", *area ? area : "USED");
+}
 
 /* ---- falling: the height must stand still for a while before the pause opened ---------------------------- */
 static uint32_t g_zlast;
@@ -240,13 +363,13 @@ void gta2_saveany_frame(int paused)
 
 /* NULL = a save is allowed now, else why not: a short English value for the pause line (it is right-aligned on the
  * line: a long one ran into "SAVE GAME", maintainer's screenshot 11-28; Recomp Options stay English) */
-static const char *refusal(void);
+static const char *refusal(int autosave);
 
 const char GTA2_SAVE_BLOCKED_AIR[] = "BLOCKED";
 
 const char *gta2_saveany_refusal(void)
 {
-    const char *why = refusal();
+    const char *why = refusal(0);
     static const char *last = "";
     if (why != last) {   /* the reason and the values behind it into the log, once per change */
         uint32_t ped = gta2_player_ped();
@@ -259,10 +382,13 @@ const char *gta2_saveany_refusal(void)
     return why;
 }
 
-static const char *refusal(void)
+/* autosave: the same rules but a wanted level (the save keeps the cop points; a player may answer the phone wanted) */
+static const char *refusal(int autosave)
 {
     uint32_t s = wr_rd32(SCRIPT_PTR), ped = gta2_player_ped(), g = gta2_game();
-    if (!s || !g || wr_rd32(g) != 2 || wr_rd32(0x00673E2Cu))   /* not a paused single-player game */
+    /* not a paused single-player game - the autosave runs in play, not paused (play test 12-04: "NOT NOW" at every
+     * phone), so only the network test there */
+    if (!s || !g || (!autosave && wr_rd32(g) != 2) || wr_rd32(0x00673E2Cu))
         return "NOT NOW";
     uint32_t m = wr_mem_valid(s + 0x344, 4) ? wr_rd32(s + 0x344) : 0;
     if (m && wr_mem_valid(m, 4) && wr_rd32(m))   /* a job runs - the church's own test */
@@ -273,7 +399,7 @@ static const char *refusal(void)
         return "NOT NOW";
     if (wr_rd32(ped + 0x16C) || !wr_rd32(ped + 0x168))   /* in a car (no on-foot sprite) */
         return "IN A CAR";
-    if ((int16_t)wr_rd16(ped + 0x20A) >= 600)   /* a wanted level: the HUD's first head (sub_00434C00); below it the
+    if (!autosave && (int16_t)wr_rd16(ped + 0x20A) >= 600)   /* a wanted level: the HUD's first head (sub_00434C00); below it the
                                                   * player sees no wanted level (play log 11-28: 300 points refused) */
         return "WANTED";
     if (wr_rd32(ped + 0x254) == 4)   /* the lid under the ped is water */
@@ -285,6 +411,10 @@ static const char *refusal(void)
      * height still for 32 s); widen it from play logs (the log line names the state) */
     uint32_t s1 = wr_rd32(ped + 0x278), s2 = wr_rd32(ped + 0x27C);
     int plain = (s1 == 0 && s2 == 0) || (s1 == 7 && s2 == 0xE);
+    /* the autosave: walking up to the phone too (play test 12-04: a player walks straight onto the phone and the job
+     * starts - standing still never happened, no candidate); the ground and height tests below still hold */
+    if (autosave)
+        plain = 1;
     if (!plain || (int16_t)wr_rd16(ped + 0x216) <= 0)
         return "NOT ON FOOT";
     if (g_zstable < 15)   /* still falling or just landed */
@@ -292,16 +422,27 @@ static const char *refusal(void)
     return NULL;
 }
 
-int gta2_saveany_save(X86Ctx *ctx)
+static int write_save(X86Ctx *ctx, const char *guest_path)
 {
-    if (!opt_get(OPT_SAVE_ANYWHERE) || gta2_saveany_refusal())
-        return 0;
-    char p[40];
-    slot_path(p, sizeof p);
-    uint32_t a = guest_text(p);
+    uint32_t a = guest_text(guest_path);
     if (!a)
         return 0;
     call_this(ctx, FN_SAVE_GAME, wr_rd32(SCRIPT_PTR), 1, &a);
+    return 1;
+}
+
+int gta2_saveany_save(X86Ctx *ctx, int s)
+{
+    const char *why = gta2_saveany_refusal();
+    if (!opt_get(OPT_SAVE_ANYWHERE) || why || s < 1 || s > GTA2_SAVE_SLOTS) {
+        wr_log("save anywhere: slot %d refused (%s)", s, why ? why : "off");
+        return 0;
+    }
+    migrate_old_slot();
+    char p[48];
+    slot_name(p, sizeof p, profile_slot(), s, '\\');
+    if (!write_save(ctx, p))
+        return 0;
     wr_log("save anywhere: %s", p);
     uint32_t hud = wr_rd32(HUD_PTR);
     if (hud) {   /* the game's own "Your status is saved!" (svdone), as the church */
@@ -312,26 +453,18 @@ int gta2_saveany_save(X86Ctx *ctx)
 }
 
 /* ---- LOAD GAME ------------------------------------------------------------------------------------------------ */
-static int g_anyslot;      /* 1: sub_004528A0 names the save-anywhere slot */
+static int g_redirect = -1;   /* >= 0: sub_004528A0 names this slot (LOAD GAME runs the game's load path) */
 static int g_clear_name;   /* after a LOAD GAME: the area's save name back to "" once the game runs */
-
-int gta2_saveany_exists(void)
-{
-    char p[40], full[1200];
-    snprintf(p, sizeof p, "player/anyslot%u.svg", profile_slot());
-    snprintf(full, sizeof full, "%s/%s", g_wr_paths.saves, p);
-    SDL_PathInfo pi;
-    return SDL_GetPathInfo(full, &pi) && pi.type == SDL_PATHTYPE_FILE;
-}
 
 /* the player block of the save (header +0x54: x / y / z Q14, docs/re/save_anywhere.md) - read before the load */
 static int32_t g_load_x, g_load_y, g_load_z;
 static int g_load_pos;   /* 1: put the player back on g_load_* once he is there */
 
-static int read_saved_pos(void)
+static int read_saved_pos(int s)
 {
-    char full[1200];
-    snprintf(full, sizeof full, "%s/player/anyslot%u.svg", g_wr_paths.saves, profile_slot());
+    char rel[48], full[1200];
+    slot_name(rel, sizeof rel, profile_slot(), s, '/');
+    host_path(full, sizeof full, rel);
     FILE *f = fopen(full, "rb");
     if (!f)
         return 0;
@@ -344,32 +477,127 @@ static int read_saved_pos(void)
     return 1;
 }
 
-int gta2_saveany_load(X86Ctx *ctx, uint32_t fe)
+int gta2_saveany_load(X86Ctx *ctx, uint32_t fe, int s)
 {
-    if (!fe || !gta2_saveany_exists())
+    if (!fe || s < 0 || s > GTA2_SAVE_SLOTS || !gta2_saveany_slot_used(s))
         return 0;
     uint32_t slot = profile_slot();
-    g_anyslot = 1;
+    g_redirect = s;
     int ok = (call_this(ctx, FN_SLOT_EXISTS, fe, 1, &slot) & 0xFF) != 0;
     if (ok)
         call_this(ctx, FN_LOAD_HEADER, fe, 0, NULL);
-    g_anyslot = 0;
+    g_redirect = -1;
     if (!ok)
         return 0;
-    g_load_pos = read_saved_pos();   /* the exact spot: the game's spawn moves it (see gta2_saveany_game_running) */
+    g_load_pos = read_saved_pos(s);   /* the exact spot: the game's spawn moves it (see gta2_saveany_game_running) */
     wr_wr8(fe + 0xEDF4, 0x10);   /* "start the game", as RESUME SAVED STATUS (0x459A11) */
     extern uint8_t g_gta2_fe_bg;
     g_gta2_fe_bg = 0x10;   /* a loaded game: DAY / NIGHT starts at a random hour */
     wr_wr32(fe + 0x110, 2);
     g_clear_name = 1;
-    wr_log("load game: player\\anyslot%u.svg", slot);
+    char p[48];
+    slot_name(p, sizeof p, slot, s, '/');
+    wr_log("load game: %s", p);
     return 1;
+}
+
+/* ---- AUTOSAVE (maintainer 2026-12-04: "an autosave at the start of each mission") ---------------------------------
+ * The game cannot save while a job runs (the church refuses: the job's script threads would not come back right), so
+ * the autosave is the moment just before it: standing on foot within PHONE_R blocks of a gang phone with no job,
+ * a candidate is written (player\autopendN.svg - again when he moved away and back, or after 20 s there); when the
+ * job flag then goes from 0 to set (the variable the script names with opcode 0x1AC, script+0x344 points at it) and
+ * the candidate is not older than 2 minutes, it becomes the autosave (player\autoslotN.svg). LOAD GAME > AUTOSAVE
+ * then puts the player back at that phone to take the job again. Only with ENHANCEMENTS > SAVE ANYWHERE on. */
+#define PHONE_R 2.5f
+static uint64_t g_pend_ms;      /* when the candidate was written, 0 = none */
+static float g_pend_x, g_pend_y;
+static int g_job_was = -1;      /* the job flag at the last check, -1 = unknown (a new game) */
+
+int gta2_radar_phone_near(float x, float y, float r);
+extern uint32_t g_gta2_subtitle_ms;   /* gta2_radar.c: when a subtitle was last up (wr_time_ms) */
+
+static int job_running(void)
+{
+    uint32_t s = wr_rd32(SCRIPT_PTR);
+    uint32_t m = s && wr_mem_valid(s + 0x344, 4) ? wr_rd32(s + 0x344) : 0;
+    return m && wr_mem_valid(m, 4) && wr_rd32(m) != 0;
+}
+
+static void autosave_step(X86Ctx *ctx)
+{
+    static int tick;
+    /* its own switch AUTOSAVE (maintainer 2026-12-04: "an option, not a must") */
+    if (!opt_get(OPT_SAVE_ANYWHERE) || !opt_get(OPT_AUTOSAVE) || wr_rd32(0x00673E2Cu) || !gta2_player_ped()) {
+        g_job_was = -1;
+        return;
+    }
+    int job = job_running();
+    unsigned prof = profile_slot();
+    char rel[48], pend[1200], dst[1200];
+    uint64_t now = SDL_GetTicks();
+    /* the job's start: the job flag going on, or (play test 12-04: many jobs never set it) the job's brief - a subtitle
+     * coming up while the fresh candidate's phone is still near (the brief follows the answered phone) */
+    static int sub_was;
+    static uint64_t g_done_ms;   /* the last autosave: no new candidate for a minute (the brief, still at the phone) */
+    int sub = g_gta2_subtitle_ms && wr_time_ms() - g_gta2_subtitle_ms < 200;
+    int brief = sub && !sub_was && g_pend_ms && now - g_pend_ms < 20000;
+    if (brief) {
+        uint32_t ped = gta2_player_ped(), spr = wr_mem_valid(ped, 0x2A0) ? ped_sprite(ped) : 0;
+        float x = spr ? (int32_t)wr_rd32(spr + 0x14) / 16384.0f : -99, y = spr ? (int32_t)wr_rd32(spr + 0x18) / 16384.0f : -99;
+        brief = gta2_radar_phone_near(x, y, PHONE_R + 1.0f);
+    }
+    sub_was = sub;
+    if ((g_job_was == 0 && job) || brief) {   /* a job started */
+        snprintf(rel, sizeof rel, "player/autopend%u.svg", prof);
+        host_path(pend, sizeof pend, rel);
+        slot_name(rel, sizeof rel, prof, 0, '/');
+        host_path(dst, sizeof dst, rel);
+        if (g_pend_ms && now - g_pend_ms < 120000 && file_exists(pend, NULL)) {
+            int ok = SDL_CopyFile(pend, dst);
+            wr_log("autosave: job started (%s) - %s (%s)", brief ? "brief at the phone" : "job flag", rel,
+                   ok ? "saved" : SDL_GetError());
+            g_done_ms = now;
+        } else if (!g_done_ms || now - g_done_ms > 60000) {
+            wr_log("autosave: job started - no candidate at a phone (%s)", g_pend_ms ? "too old" : "none");
+        }
+        g_pend_ms = 0;
+    }
+    g_job_was = job;
+    if (job || ++tick < 15 || (g_done_ms && now - g_done_ms < 60000))   /* the phone test every 15 frames */
+        return;
+    tick = 0;
+    uint32_t ped = gta2_player_ped(), spr = wr_mem_valid(ped, 0x2A0) ? ped_sprite(ped) : 0;
+    if (!spr)
+        return;
+    float x = (int32_t)wr_rd32(spr + 0x14) / 16384.0f, y = (int32_t)wr_rd32(spr + 0x18) / 16384.0f;
+    if (!gta2_radar_phone_near(x, y, PHONE_R))
+        return;
+    float dx = x - g_pend_x, dy = y - g_pend_y;
+    if (g_pend_ms && SDL_GetTicks() - g_pend_ms < 20000 && dx * dx + dy * dy < PHONE_R * PHONE_R)
+        return;   /* a fresh candidate from here already */
+    const char *why = refusal(1);
+    if (why) {
+        static const char *last;
+        if (why != last)   /* once per reason: why no candidate at this phone */
+            wr_log("autosave: no candidate at the phone (%s, state %u/%u, surface %u, still %d frames)", why,
+                   wr_rd32(ped + 0x278), wr_rd32(ped + 0x27C), wr_rd32(ped + 0x254), g_zstable);
+        last = why;
+        return;
+    }
+    char p[48];
+    snprintf(p, sizeof p, "player\\autopend%u.svg", prof);
+    if (write_save(ctx, p)) {
+        g_pend_ms = SDL_GetTicks();
+        g_pend_x = x, g_pend_y = y;
+        wr_log("autosave: candidate at the phone near %.1f,%.1f", x, y);
+    }
 }
 
 /* once the game runs after a LOAD GAME: the area's save name back to "" - a church save then writes the church
  * slot again (sub_0047EF40 takes +0x300 when given no path) */
 void gta2_saveany_game_running(X86Ctx *ctx)
 {
+    autosave_step(ctx);
     if (g_load_pos) {
         /* issue #16 (12-01): the spawn (sub_00477140) snaps x / y to a block centre - it can be the next block
          * (ramp save 126.04,132.50,2.52 came back at 126.50,133.50,2.52: air, the player fell under the city) - and
@@ -394,4 +622,10 @@ void gta2_saveany_game_running(X86Ctx *ctx)
 }
 
 /* the slot-name wrapper (sub_004528A0, in gta2_manual.c: the lifter takes wrappers from there) asks this */
-int gta2_saveany_redirect(void) { return g_anyslot; }
+int gta2_saveany_redirect(unsigned prof, char *out, size_t cap)
+{
+    if (g_redirect < 0)
+        return 0;
+    slot_name(out, cap, prof, g_redirect, '\\');
+    return 1;
+}

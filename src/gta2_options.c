@@ -95,6 +95,9 @@ static const char *const v_arrows[] = { "0", "1", "near", "map", "both" };
  * is about the original on foot. Index CAM_DIST_1X = 1.0X (gta2_options.h). */
 static const char *const v_camdist[] = { "0.6", "0.8", "1", "1.25", "1.5", "1.75", "2" };
 static const char *const l_camdist[] = { "0.6X", "0.8X", "1.0X", "1.25X", "1.5X", "1.75X", "2.0X" };
+/* DISTANCE AT SPEED (issue #18): index c > 0 = the same factor as v_camdist[c] */
+static const char *const v_camspeed[] = { "off", "0.8", "1", "1.25", "1.5", "1.75", "2" };
+static const char *const l_camspeed[] = { "OFF", "0.8X", "1.0X", "1.25X", "1.5X", "1.75X", "2.0X" };
 static const char *const v_pback[] = { "dark", "clear" };   /* BORDER dropped (maintainer 2026-12-03) */
 static const char *const l_pback[] = { "DARK", "CLEAR" };
 static const char *const v_shape[] = { "square", "round" };
@@ -102,8 +105,10 @@ static const char *const l_shape[] = { "SQUARE", "ROUND" };
 static const char *const v_aplace[] = { "rim", "distance" };
 static const char *const l_aplace[] = { "RIM", "BY DISTANCE" };
 static const char *const l_arrows[] = { "OFF", "AT PLAYER", "NEAR TARGET", "ON MINIMAP", "BOTH" };
-static const char *const v_dpreset[] = { "1", "2", "3", "custom" };   /* DAY / NIGHT > PRESET */
-static const char *const l_dpreset[] = { "PRESET 1", "PRESET 2", "PRESET 3", "CUSTOM" };
+/* DAY / NIGHT > PRESET by length, the shortest first (maintainer 2026-12-04): 12 / 24 / 48 / 96 minutes (12 = issue
+ * #21, the default for new players); a saved choice stays. Stored as the minutes; the "1" / "2" / "3" of before (24 / 48 / 96) are translated once in opt_load_all */
+static const char *const v_dpreset[] = { "12min", "24min", "48min", "96min", "custom" };
+static const char *const l_dpreset[] = { "PRESET 1", "PRESET 2", "PRESET 3", "PRESET 4", "CUSTOM" };
 #define DN_SECS_MAX 7200   /* a phase: up to 7200 s */
 /* A phase's length (maintainer 2026-11-28): the choice index is OFF (0: the phase is skipped), then 0 (1: the cycle stays
  * in this phase for good), then 1 .. DN_SECS_MAX seconds (index = seconds + 1). Stored in settings.ini as off / 0 / <s>
@@ -153,14 +158,15 @@ static void apply_steer_value(int c)   /* a number was changed by hand: the pres
 }
 
 /* DAY / NIGHT presets (maintainer 2026-11-28): the DAY LENGTHs of before, 24 / 48 / 96 minutes a day, in the cycle's
- * proportions DAY 9 : SUNSET 4 : NIGHT 7.5 : SUNRISE 3.5 (the hours of gta2_daynight.c) */
-static const int k_dpreset[3][4] = { { 540, 240, 450, 210 }, { 1080, 480, 900, 420 }, { 2160, 960, 1800, 840 } };
+ * proportions DAY 9 : SUNSET 4 : NIGHT 7.5 : SUNRISE 3.5 (the hours of gta2_daynight.c); 12 minutes added in front */
+static const int k_dpreset[DPRESET_CUSTOM][4] = { { 270, 120, 225, 105 }, { 540, 240, 450, 210 },
+                                                  { 1080, 480, 900, 420 }, { 2160, 960, 1800, 840 } };
 static int g_day_busy;
 /* the 0 rule's state (apply_day_secs): the lengths kept while a phase is 0, and which phase that is */
 static int g_dn_kept[4], g_dn_have_kept = 0, g_dn_zero = -1;
 static void apply_day_preset(int c)
 {
-    if (c < 0 || c > 2)
+    if (c < 0 || c >= DPRESET_CUSTOM)
         return;   /* CUSTOM: the lengths stay */
     g_day_busy = 1;
     g_dn_have_kept = 0;
@@ -216,8 +222,8 @@ static void apply_day_secs(int c)
         }
     }
     g_day_busy = 0;
-    int p = 3;
-    for (int k = 0; k < 3 && p == 3; k++) {
+    int p = DPRESET_CUSTOM;
+    for (int k = 0; k < DPRESET_CUSTOM && p == DPRESET_CUSTOM; k++) {
         int same = 1;
         for (int i = 0; i < 4; i++)
             same &= opt_get(OPT_DAY_SECS + i) == DN_IDX(k_dpreset[k][i]);
@@ -284,12 +290,13 @@ static const optdef g_def[OPT_COUNT] = {
     /* its own switch, on by default (maintainer 2026-12-02) */
     [OPT_BLOOD_TRACKS]   = { "BLOOD TRACKS", "blood_tracks", 2, v_onoff, l_onoff, 1, apply_nothing },
     /* no menu line: the camera buttons step it, MANUAL CAMERA off means 1.0X (maintainer 2026-11-27) */
-    [OPT_CAMERA_DISTANCE] = { "DISTANCE ON FOOT", "camera_distance", 7, v_camdist, l_camdist, CAM_DIST_1X, apply_nothing },
+    /* defaults 0.6X on foot and in a car, 2.0X at speed, MANUAL CAMERA on (maintainer 2026-12-04, from his test drive) */
+    [OPT_CAMERA_DISTANCE] = { "DISTANCE ON FOOT", "camera_distance", 7, v_camdist, l_camdist, 0, apply_nothing },
     /* issues #17 / #18: the car's own distance, the camera changes to it when the player gets in and out */
-    [OPT_CAMERA_DISTANCE_CAR] = { "DISTANCE IN A CAR", "camera_distance_car", 7, v_camdist, l_camdist, CAM_DIST_1X,
+    [OPT_CAMERA_DISTANCE_CAR] = { "DISTANCE IN A CAR", "camera_distance_car", 7, v_camdist, l_camdist, 0,
                                   apply_nothing },
-    /* off by default (maintainer 2026-11-27: a changed distance made the camera correct itself all the time) */
-    [OPT_MANUAL_CAMERA]  = { "MANUAL CAMERA", "manual_camera", 2, v_onoff, l_onoff, 0, apply_nothing },
+    /* on by default since 2026-12-04 (maintainer; was off since 11-27) */
+    [OPT_MANUAL_CAMERA]  = { "MANUAL CAMERA", "manual_camera", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_MINIMAP]        = { "MINIMAP", "minimap", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_MINIMAP_SIZE]   = { "SIZE", "minimap_size", 3, v_size, l_size, 0, apply_nothing },   /* SMALL (maintainer) */
     [OPT_MINIMAP_ZOOM]   = { "ZOOM", "minimap_zoom", 3, v_zoom, l_zoom, 0, apply_nothing },   /* NEAR */
@@ -300,6 +307,8 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_MINIMAP_Y]      = { "POSITION Y", "minimap_y", 41, v_pct, l_pct, 39, apply_nothing },
     [OPT_PAUSE_MAP]      = { "PAUSE MAP", "minimap_pause_map", 2, v_onoff, l_onoff, 1, apply_nothing },
     /* DARK as before; CLEAR: the game undimmed, no panel; BORDER: a black frame round the lines (maintainer 2026-12-03) */
+    /* issue #18 (parabolee): a second distance for fast driving, the view glides there with the speed - no swing */
+    [OPT_CAMERA_SPEED]   = { "DISTANCE AT SPEED", "camera_distance_speed", 7, v_camspeed, l_camspeed, 6, apply_nothing },
     [OPT_PAUSE_BACK]     = { "PAUSE BACKGROUND", "pause_background", 2, v_pback, l_pback, 1, apply_nothing },   /* CLEAR (maintainer 2026-12-03) */
     [OPT_NAV_ARROWS]     = { "NAVIGATION ARROWS", "minimap_arrows", 5, v_arrows, l_arrows, 3, apply_nothing },   /* ON MINIMAP (maintainer 2026-12-03) */
     [OPT_ARROW_PLACE]    = { "MINIMAP ARROWS", "minimap_arrow_place", 2, v_aplace, l_aplace, 0, apply_nothing },
@@ -314,14 +323,17 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_BLIP_POLICE]    = { "POLICE", "minimap_police", 2, v_onoff, l_onoff, 1, apply_nothing },
     /* ENHANCEMENTS (maintainer 2026-11-27): off by default - the original picture */
     [OPT_DAY_NIGHT]      = { "CYCLE", "day_night", 2, v_onoff, l_onoff, 0, apply_nothing },   /* DAY / NIGHT page */
-    [OPT_DAY_PRESET]     = { "PRESET", "day_preset", 4, v_dpreset, l_dpreset, 0, apply_day_preset },
+    [OPT_DAY_PRESET]     = { "PRESET", "day_preset", DPRESET_CUSTOM + 1, v_dpreset, l_dpreset, 0, apply_day_preset },
     /* numeric (values NULL): the choice is the number of seconds, shown M:SS */
     [OPT_DAY_SECS]       = { "DAY", "day_len", DN_SECS_MAX + 2, NULL, NULL, DN_IDX(540), apply_day_secs },
     [OPT_SUNSET_SECS]    = { "SUNSET", "sunset_len", DN_SECS_MAX + 2, NULL, NULL, DN_IDX(240), apply_day_secs },
     [OPT_NIGHT_SECS]     = { "NIGHT", "night_len", DN_SECS_MAX + 2, NULL, NULL, DN_IDX(450), apply_day_secs },
     [OPT_SUNRISE_SECS]   = { "SUNRISE", "sunrise_len", DN_SECS_MAX + 2, NULL, NULL, DN_IDX(210), apply_day_secs },
-    /* issue #6 (maintainer 2026-11-28: an ENHANCEMENTS switch - purists do not need it): off = church saves only */
-    [OPT_SAVE_ANYWHERE]  = { "SAVE ANYWHERE", "save_anywhere", 2, v_onoff, l_onoff, 0, apply_nothing },
+    /* issue #6 (maintainer 2026-11-28: an ENHANCEMENTS switch - purists do not need it): off = church saves only;
+     * on by default since 2026-12-04 (maintainer, with the 10 slots and the autosave) */
+    [OPT_SAVE_ANYWHERE]  = { "SAVE ANYWHERE", "save_anywhere", 2, v_onoff, l_onoff, 1, apply_nothing },
+    /* its own switch, on by default (maintainer 2026-12-04: "an option, not a must") */
+    [OPT_AUTOSAVE]       = { "AUTOSAVE", "autosave", 2, v_onoff, l_onoff, 1, apply_nothing },
     /* PR #7 (maverick-hunter) as ENHANCEMENTS switches (maintainer 2026-11-28), off by default (the original); each
      * acts in single player only (its writes are local: in a network game they would desync the others) */
     /* v0.9.1 (maintainer 2026-11-28, issue #9): two switches, both ON by default - "we keep our layout, but everyone
@@ -401,10 +413,14 @@ void opt_load_all(void)
         }
         wr_settings_set("custom_movement", v_movement[g_val[OPT_MOVEMENT]]);
     }
-    /* DAY / NIGHT: the DAY LENGTH of before (24 / 48 / 96) becomes PRESET 1 / 2 / 3; a preset sets the four lengths */
-    if (!wr_settings_get("day_preset", NULL)) {
-        const char *old = wr_settings_get("day_length", NULL);
-        g_val[OPT_DAY_PRESET] = old && !strcmp(old, "48") ? 1 : old && !strcmp(old, "96") ? 2 : 0;
+    /* DAY / NIGHT: the DAY LENGTH of before (24 / 48 / 96), and the PRESET "1" / "2" / "3" of v1.1.0 (the same three),
+     * become the presets of those lengths (index 1 / 2 / 3; 0 = the new 12 minutes); a preset sets the four lengths */
+    {
+        const char *dp = wr_settings_get("day_preset", NULL), *old = wr_settings_get("day_length", NULL);
+        if (!dp)
+            g_val[OPT_DAY_PRESET] = !old ? 0 : !strcmp(old, "48") ? 2 : !strcmp(old, "96") ? 3 : 1;   /* none: 12 */
+        else if (dp[0] >= '1' && dp[0] <= '3' && !dp[1])
+            g_val[OPT_DAY_PRESET] = dp[0] - '0';
     }
     for (int i = 0; i < 4; i++) {   /* the old *_secs keys (0 = skipped) once, when the new one is not there yet */
         static const char *const old_key[4] = { "day_secs", "sunset_secs", "night_secs", "sunrise_secs" };
@@ -414,7 +430,7 @@ void opt_load_all(void)
             g_val[OPT_DAY_SECS + i] = n <= 0 ? DN_OFF : DN_IDX(n > DN_SECS_MAX ? DN_SECS_MAX : (int)n);
         }
     }
-    if (g_val[OPT_DAY_PRESET] < 3)
+    if (g_val[OPT_DAY_PRESET] < DPRESET_CUSTOM)
         for (int i = 0; i < 4; i++)
             g_val[OPT_DAY_SECS + i] = DN_IDX(k_dpreset[g_val[OPT_DAY_PRESET]][i]);
     g_dn_zero = -1;   /* a 0 read from the file: the others OFF, as the menu would have left them */
@@ -455,7 +471,7 @@ const char *opt_choice_label(int id, int c)
         char *b = buf[k++ & 3];
         if (is_dn(id) && c == DN_OFF)
             return "OFF";
-        if (is_dn(id) && g_val[OPT_DAY_PRESET] == 3)   /* CUSTOM: minutes and seconds, 0 = that phase for good */
+        if (is_dn(id) && g_val[OPT_DAY_PRESET] == DPRESET_CUSTOM)   /* CUSTOM: minutes and seconds, 0 = that phase for good */
             snprintf(b, 16, "%d MIN %d S", (c - 1) / 60, (c - 1) % 60);
         else {   /* PRESET 1 / 2 / 3: M:SS as before (maintainer 2026-11-28) */
             int secs = is_dn(id) ? c - 1 : c;

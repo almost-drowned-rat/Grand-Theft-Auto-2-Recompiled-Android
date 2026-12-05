@@ -22,6 +22,8 @@ void gta2_traffic_tick(void);            /* once per game tick */
 
 /* CAMERA DISTANCE (issue #2): the game's target zoom constants scaled, docs/re/camera_distance.md */
 void gta2_camera_distance_apply(void);   /* every frame (cheap): writes only on a change */
+/* the speed zoom the game's follow camera would add this tick (Q14, sub_0041EBF0's wrapper; 0 below its threshold) */
+extern int32_t gta2_camera_speed_raise;
 /* FIXED CAMERA (issue #6): no speed zoom, no lead, one fixed height (gta2_gameplay.c) */
 int  gta2_fixed_camera_on(void);
 int  gta2_is_player_camera(uint32_t cam);

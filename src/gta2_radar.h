@@ -13,6 +13,10 @@
 void gta2_radar_init(void);            /* at start: watches which .gmp / .sty the game opens */
 void gta2_radar_draw(X86Ctx *ctx);     /* before the HUD (sub_004CA440), every frame in a game */
 int  gta2_radar_draw_full(X86Ctx *ctx, float x, float y, float s);   /* PAUSE MAP: the district in a square; 0 = none */
+/* own waypoint (maintainer 2026-12-04): the PAUSE MAP's cursor (blocks) and the marker set there */
+void gta2_radar_cursor_reset(void);                 /* the MAP page opens: on the waypoint, else on the player */
+void gta2_radar_cursor_move(float dx, float dy);
+int  gta2_radar_waypoint_toggle(void);              /* A / Enter: set at the cursor, or remove (1 = set) */
 /* PAUSE MAP legend: the n-th line shown (only switched-on kinds), its label; the icon drawn centred at
  * (x, y), d wide. Returns NULL past the last line. */
 const char *gta2_radar_legend(X86Ctx *ctx, int n, float x, float y, float d);
@@ -20,6 +24,8 @@ const char *gta2_radar_legend(X86Ctx *ctx, int n, float x, float y, float d);
 /* NAVIGATION ARROWS: before the game draws its arrows (mgr = HUD+0x1F18). Returns 0xFFFFFFFF = draw none,
  * else a mask of arrows made invisible for this one draw; restore puts their visible byte back. */
 uint32_t gta2_radar_arrows_hide(uint32_t mgr);
+/* AUTOSAVE (gta2_saveany.c): 1 when a gang phone object is within r blocks of (x, y) */
+int      gta2_radar_phone_near(float x, float y, float r);
 void     gta2_radar_arrows_restore(uint32_t mgr, uint32_t hidden);
 
 #endif

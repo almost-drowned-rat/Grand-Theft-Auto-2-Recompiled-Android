@@ -28,6 +28,7 @@ int  gta2_bind_profile(void);                 /* PROFILE 1..3: a whole mapping e
 void gta2_bind_profile_set(int p);            /* then call sub_0044BF30 (the keyboard keys changed) */
 void gta2_bind_set_key(int i, uint8_t dik);   /* then call sub_0044BF30 */
 void gta2_bind_defaults(int keyboard);        /* the keyboard: then call sub_0044BF30 */
+void gta2_bind_clear(int keyboard, int i);         /* line i on no button / key (Square / Delete on CUSTOM MAPPING) */
 void gta2_bind_default_one(int keyboard, int i);   /* line i only (Y on CUSTOM MAPPING); the keyboard: then sub_0044BF30 */
 
 int  gta2_sprint_pressed(void);

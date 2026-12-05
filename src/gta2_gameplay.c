@@ -19,6 +19,7 @@
 #include "gta2_options.h"
 #include "gta2_state.h"
 #include "wr.h"
+#include <SDL3/SDL_timer.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -395,6 +396,28 @@ void gta2_traffic_tick(void)
 
 static uint32_t orig_walk;   /* the game's own zoom [0x5E3EB4], read before the first change */
 
+int32_t gta2_camera_speed_raise;   /* set by the sub_0041EBF0 wrapper (gta2_manual.c) */
+
+/* DISTANCE AT SPEED (issue #18): 0 standing .. 1 fast, from the game's own speed zoom (16 x |v| above its
+ * threshold, about 5.76 at the fastest cars - docs/re/camera_distance.md 7), smoothed over about a second so the
+ * view breathes out and in with the speed instead of jumping with every bump. Frame-rate independent. */
+static float speed_share(void)
+{
+    static float s;
+    static uint64_t last;
+    uint64_t now = SDL_GetTicksNS();
+    float dt = last ? (float)((now - last) / 1e9) : 0.0f;
+    last = now;
+    if (dt > 0.25f)
+        dt = 0.25f;
+    float want = gta2_player_driving() ? (float)gta2_camera_speed_raise / (4.0f * 16384.0f) : 0.0f;
+    if (want > 1.0f)
+        want = 1.0f;
+    float k = dt / ((want > s ? 1.2f : 0.8f) + dt);   /* out a bit slower than back in (braking) */
+    s += (want - s) * k;
+    return s;
+}
+
 void gta2_camera_distance_apply(void)
 {
     /* 0.6 / 0.8 closer (issue #13), 1.0 .. 2.0 (CAM_DIST_1X = the index of 1.0) */
@@ -402,12 +425,21 @@ void gta2_camera_distance_apply(void)
     enum { N_F = (int)(sizeof f_q14 / sizeof f_q14[0]) };
     static uint32_t orig_dead, orig_accel, orig_top;
     static int applied = -1;
+    static uint32_t applied_f;
     /* the step the camera buttons set; MANUAL CAMERA off = the game's own distance (maintainer 2026-11-27:
      * no CAMERA DISTANCE line in the menu) */
     /* on foot and in a car each their own (issues #17, #18): getting in or out glides to the other one */
-    int c = opt_get(OPT_MANUAL_CAMERA) ? opt_get(gta2_player_driving() ? OPT_CAMERA_DISTANCE_CAR : OPT_CAMERA_DISTANCE)
-                                       : CAM_DIST_1X;
-    if (c == applied || !wr_mem_valid(ZOOM_WALK, 4) || !wr_mem_valid(ZOOM_DEAD, 4) ||
+    int manual = opt_get(OPT_MANUAL_CAMERA);
+    int c = manual ? opt_get(gta2_player_driving() ? OPT_CAMERA_DISTANCE_CAR : OPT_CAMERA_DISTANCE) : CAM_DIST_1X;
+    if (c < 0 || c >= N_F)
+        c = CAM_DIST_1X;
+    uint32_t f = f_q14[c];
+    /* DISTANCE AT SPEED: between the car's distance and this one by the speed (also out of the car, gliding back) */
+    int sp = manual ? opt_get(OPT_CAMERA_SPEED) : 0;
+    float share = speed_share();
+    if (sp > 0 && sp < N_F && share > 0.002f)
+        f = (uint32_t)((float)f + ((float)f_q14[sp] - (float)f) * share);
+    if ((c == applied && f == applied_f) || !wr_mem_valid(ZOOM_WALK, 4) || !wr_mem_valid(ZOOM_DEAD, 4) ||
         !wr_mem_valid(CHASE_ACCEL, 4) || !wr_mem_valid(CHASE_TOP, 4))
         return;
     if (!orig_walk) {   /* the game's own values, read before the first change */
@@ -418,11 +450,13 @@ void gta2_camera_distance_apply(void)
         if (!orig_walk || !orig_dead)
             return;
     }
-    uint32_t f = f_q14[c < 0 || c >= N_F ? CAM_DIST_1X : c];
     wr_wr32(ZOOM_WALK, (uint32_t)(((uint64_t)orig_walk << 14) / f));
     wr_wr32(ZOOM_DEAD, (uint32_t)(((uint64_t)orig_dead << 14) / f));
     wr_wr32(CHASE_ACCEL, (uint32_t)(((uint64_t)orig_accel * f) >> 14));
     wr_wr32(CHASE_TOP, (uint32_t)(((uint64_t)orig_top * f) >> 14));
+    applied_f = f;
+    if (c == applied)
+        return;   /* a speed glide: no log line per frame */
     applied = c;
     wr_log("camera distance: %s (zoom 0x%X -> 0x%X, chase 0x%X/0x%X -> 0x%X/0x%X)",
            opt_choice_label(OPT_CAMERA_DISTANCE, c), orig_walk, wr_rd32(ZOOM_WALK), orig_accel, orig_top,

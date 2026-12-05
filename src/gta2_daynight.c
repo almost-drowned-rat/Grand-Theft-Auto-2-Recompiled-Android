@@ -19,6 +19,7 @@
 #include <stdlib.h>
 
 uint32_t gta2_game_ticks(void);
+uint32_t gta2_pause_ticks(void);   /* gta2_manual.c: ticks with the pause menu open */
 
 #define DN_START_HOUR 18.0   /* a new game: the sunset begins (maintainer 2026-12-03) */
 uint32_t gta2_game(void);
@@ -104,7 +105,7 @@ double gta2_daynight_hour(void)
     /* each game its own start (maintainer 2026-12-03): a new one at DN_START_HOUR, a loaded save (RESUME SAVED STATUS,
      * LOAD GAME) at a random hour; GTA2_DAYNIGHT_START=<hour> fixes it (tests / screenshots) */
     static double start_h = -1;
-    static uint32_t start_tick, game_seen;
+    static uint32_t start_tick, start_pause, game_seen;
     uint32_t g = gta2_game();
     if (start_h < 0 || (g && g != game_seen)) {
         const char *e = getenv("GTA2_DAYNIGHT_START");
@@ -116,11 +117,14 @@ double gta2_daynight_hour(void)
             start_h = DN_START_HOUR;
         game_seen = g ? g : game_seen;
         start_tick = gta2_game_ticks();
+        start_pause = gta2_pause_ticks();
         if (g)
             wr_log("day / night: %s at %.2f h", g_gta2_fe_bg == 0x10 ? "loaded game" : "new game", start_h);
     }
-    /* the game's logic ticks since this game's start (30 a second; still in pause and menus) */
-    double t = fmod(secs_of_hour(start_h, s) + (double)(gta2_game_ticks() - start_tick) / 30.0, cycle);
+    /* the game's logic ticks since this game's start (30 a second), without those in the pause menu: the ticks
+     * go on there, the clock must not (GTA 2 Android issue #3) */
+    uint32_t run = (gta2_game_ticks() - start_tick) - (gta2_pause_ticks() - start_pause);
+    double t = fmod(secs_of_hour(start_h, s) + (double)run / 30.0, cycle);
     for (int i = 0; i < 4; i++) {
         if (t < s[i])
             return fmod(k_ph_from[i] + t / s[i] * k_ph_len[i], 24.0);

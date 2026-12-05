@@ -104,7 +104,7 @@ Targets: Windows, Linux, Android. Renderer: Vulkan 1.1 baseline. Toolkit: winrec
 - [x] DAY / NIGHT (ENHANCEMENTS, off by default): day fully lit, sunset / night / sunrise over the game's own
       lighting, HUD never darkened; car lights by the time of day (headlights off in the day, sirens and brake
       lights stay, painted lamps covered, the U-Jerk Truck's four lamps), damage kept (docs/re/car_lights.md)
-- [x] ENHANCEMENTS > DAY / NIGHT page (maintainer 2026-11-28): CYCLE on / off, PRESET 1 / 2 / 3 (24 / 48 / 96 min) /
+- [x] ENHANCEMENTS > DAY / NIGHT page (maintainer 2026-11-28): CYCLE on / off, PRESET 1 / 2 / 3 / 4 (12 / 24 / 48 / 96 min; 12 = issue #21, 2026-12-04) /
       CUSTOM, DAY / SUNSET / NIGHT / SUNRISE lengths to the second (0:00 skips a phase); pause menu: RESTART AREA
       before RECOMP OPTIONS
 - [x] MANUAL CAMERA = a steady camera: fixed height, no speed zoom, no look-ahead (issue #6;
@@ -159,13 +159,94 @@ Targets: Windows, Linux, Android. Renderer: Vulkan 1.1 baseline. Toolkit: winrec
       controls of PR #7 can come as mods, without a pull request. Android: L (code loading is restricted there).
       First candidate: ANALOGUE STEERING (built in for v0.9.0).
 
-## M9 — Multiplayer (optional)
-- [ ] DirectPlay (DPLAYX) -> own network layer (LAN/IP)
+## Own waypoint on the map (maintainer 2026-12-04; v1.2.1)
+- [x] MAP page (pause menu): a cross moved with the stick, the d-pad or the arrow keys (faster the longer held);
+      A / Enter sets a marker there, again on it removes it
+- [ ] The mouse on the MAP page
+- [x] The marker on the minimap (on its rim pointing the way when outside) and the big map
+- [ ] The distance to it
+- [x] Gone by itself when you get there (and when the district changes)
+- [ ] Multiplayer (M9): the team / coop players see each other's markers
+
+## M9 — Multiplayer (issue #8; maintainer 2026-12-03 / 12-04)
+Goals: up to **12 players**; **Windows, Linux and Android together in one game**; no server of our own and no
+manual port opening; steadier and smoother than the original DirectPlay netcode (froze with more than two players).
+Ideas from reG2 issue #85 (another project: ideas only, none of its code).
+
+### M9.1 — Analysis (first, nothing built before it)
+- [ ] The game's network code: what is sent, when, how the simulation stays in step (every machine runs the world)
+- [ ] The DirectPlay (DPLAYX) layer in the port today
+- [ ] Determinism across x86-64 and ARM64 (the game is mostly fixed point - prove it with test games)
+- [ ] Which of the port's extras change the world (pedestrians, traffic, day / night, camera view rect -> spawning):
+      the host's values for everyone, or off in a network game
+- [ ] 3-4 instances with simulated lag and packet loss
+- [ ] 12 players instead of the original 6: player arrays, start points, HUD / score, bandwidth
+- [ ] Coop in story mode (M9.5): does the single-player city and its scripts carry several real players?
+
+### M9.2 — Network layer
+- [ ] DirectPlay -> own network layer (UDP), the same on Windows, Linux and Android
+- [ ] Version check when joining (same game build on every machine)
+- [ ] LAN: games found by themselves, shown in a list
+- [ ] Internet: join by code; no port opening by hand (UPnP / NAT-PMP / PCP, hole punching via public STUN; a
+      fallback for networks where that fails, e.g. mobile data)
+- [ ] A dropped player never freezes the game; others are told
+
+### M9.3 — Main menu: MULTIPLAYER
+- [ ] A new main-menu line **MULTIPLAYER** - host and join from the game itself, no separate program like the
+      original GTA 2 Manager, no dedicated server
+- [ ] Every option there (game type, district, players, time / score limit, police, ...), in the game's own menu
+      look, with pad, keyboard and Android touch
+- [ ] Player count set by the host; empty places filled with bots or left free (host's choice)
+- [ ] Android can host too: decide and test what happens when the host's app goes to the background (a phone call,
+      another app) - keep running (foreground service + notification) or pause for everyone with a message; never
+      drop the others without a word
+
+### M9.4 — The original game types
+- [ ] Frag, Points and Tag in the three districts, as the game has them, with up to 12 players
+
+### M9.5 — Coop in story mode (after M9.4; needs the M9.1 answer)
+- [ ] The host loads his own single-player save; only that one story progress is in the game and only the host's
+      save is written
+- [ ] Guests join his city without progress of their own and roam with him or on their own
+- [ ] Only the host takes jobs at the phones; a job fails only when the host dies or is arrested; guests come back
+      after dying; respect, money and progress count for the host
+- [ ] Loading, cutscenes and job starts while guests are on the move
+- [ ] Map markers (own waypoint, see above) shared with everyone in the game
+
+### M9.6 — Capture the flag (own mode, after M9.4)
+- [ ] Two teams (clothes coloured like the gangs), friendly fire on / off
+- [ ] A flag at each team's base, bases set per district; dropped where its carrier dies, sent home when a team
+      member touches it, scores at your own base while your flag is there
+- [ ] Option: the flag carrier may drive
+- [ ] Score on screen, both flags on the minimap
+
+### Open
+- [ ] Split screen (asked, not decided)
 
 ## M10 — Release
 - [ ] Repos (main + -Android), README, AI note, .recomp.json, recomplauncher.json
 - [ ] Linux AppImage (Win2000 launcher), Windows zip, Android APK
 - [ ] Release notes per version, link to the Android version
+
+## v1.2.1 (maintainer 2026-12-05)
+- [x] Own waypoint on the MAP page (see above)
+- [x] From the Android port: ASPECT RATIO AUTO (the display's own shape; default on Android), name entry - Return
+      held when it opens no longer confirms the empty name
+- [x] CUSTOM MAPPING: Square / X (Delete / Backspace) takes a function off its buttons
+- [x] Key hints in every menu (bottom right: CONFIRM / BACK, CLEAR / DEFAULT) and CUSTOM MAPPING's bindings as
+      symbols - Xbox, PlayStation (PS1 look), Switch or keyboard, by the device used last (Kenney's Input Prompts,
+      CC0)
+- [x] The waypoint as a blinking cross (the church's) on both maps
+
+## v1.2.0 (maintainer 2026-12-04)
+- [x] Portuguese (Brazil) and Portuguese (Portugal) in the translations pack (issue #20; letters b / t, own glyphs
+      for ã / õ)
+- [x] SAVE ANYWHERE on by default: 10 slots (SAVE 1 - SAVE 10, OVERWRITE?), AUTOSAVE (own switch, on) when a job
+      starts, LOAD GAME page (AUTOSAVE on top), RESUME SAVED STATUS = the newest save
+- [x] DAY / NIGHT presets by length 12 / 24 / 48 / 96 minutes, 12 the default (issue #21)
+- [x] DISTANCE AT SPEED (issue #18): in a car the view pulls out with the speed; MANUAL CAMERA on by default,
+      0.6X on foot and in a car, 2.0X at speed
+- [x] Issue #22: START opens the menu again with CUSTOM mapping; a button may carry several functions
 
 ## v0.9.4 (maintainer 2026-12-02)
 - [x] Fix FRAME RATE 60 / 120: cars and people now move, turn and zoom smoothly between the 30 Hz ticks (the extra

@@ -13,7 +13,8 @@
  *   - the glyph width sub_004BF570: our advance, so centring, word wrap and the caret agree with drawing;
  *   - the upper-casing sub_004C21A0 for the new letters (Polish, Cyrillic; CJK has no case).
  * The GXT language letter (sub_004C2620 accepts only e f g i s j) is set in gta2_text_after_gxt_ctor.
- * Letters: p Polish, r Russian, c Chinese, n Japanese ('j' is the game's own kanji path - never used).
+ * Letters: p Polish, b Portuguese (Brazil), t Portuguese (Portugal), r Russian, c Chinese, n Japanese ('j' is the
+ * game's own kanji path - never used). Portuguese is the game font's accents plus our ã õ Ã Õ.
  */
 #include "wr.h"
 #include "render/gta2_render.h"
@@ -57,7 +58,10 @@ static char g_letter;          /* our language's letter, 0 = none (all text is t
 static int g_in;               /* inside our own call of the drawer */
 static uint32_t g_buf, g_modep; /* guest scratch: a u16 run, the mode word */
 
-int gta2_text_letter_ours(char c) { return c == 'p' || c == 'r' || c == 'c' || c == 'n'; }
+int gta2_text_letter_ours(char c)
+{
+    return c == 'p' || c == 'b' || c == 't' || c == 'r' || c == 'c' || c == 'n';
+}
 char gta2_text_letter(void) { return g_letter; }
 
 static const glyph *find(uint32_t cp)
@@ -443,6 +447,8 @@ int gta2_text_upper(uint16_t c, uint16_t *out)
         u = (uint16_t)(c - 0x50);              /* ѐ..џ */
     else if (c >= 0x97 && c <= 0xAC)
         u = (uint16_t)(c - 0x17);              /* the game font's lower accents -> upper (tools/gxt.py) */
+    else if (c >= 0xE0 && c <= 0xFE && c != 0xF7)
+        u = (uint16_t)(c - 0x20);              /* Latin-1 lower case the game font lacks (Portuguese ã õ) */
     else if (c >= 0x100 && c <= 0x177 && (c & 1) && c != 0x131 && c != 0x138 && c != 0x149 &&
              !(c >= 0x139 && c <= 0x148))
         u = (uint16_t)(c - 1);                 /* Latin Extended-A pairs (ą ć ę ś ...) */

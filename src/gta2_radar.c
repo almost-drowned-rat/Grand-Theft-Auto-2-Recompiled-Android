@@ -171,8 +171,7 @@ static int shape_in(int sh, float x, float y, float grow)   /* x, y in -1..1 */
         float r = sqrtf(x * x + y * y);
         return r <= 0.66f + g && r >= 0.36f - g;
     }
-    case SH_X: return (fabsf(x - y) <= 0.26f + g || fabsf(x + y) <= 0.26f + g) && ax <= 0.62f + g && ay <= 0.62f + g;
-    }
+    case SH_X: return (fabsf(x - y) <= 0.26f + g || fabsf(x + y) <= 0.26f + g) && ax <= 0.62f + g && ay <= 0.62f + g;    }
     return 0;
 }
 
@@ -257,6 +256,23 @@ static int g_kf_model = -1;   /* -1 = not read yet */
 
 static float q14(uint32_t v) { return (float)(int32_t)v / 16384.0f; }
 
+int gta2_radar_phone_near(float x, float y, float r)
+{
+    uint32_t pool = wr_rd32(OBJ_POOL_PTR);
+    if (!pool || !wr_mem_valid(pool, 8 + OBJ_N * OBJ_SIZE))
+        return 0;
+    for (int k = 0; k < OBJ_N; k++) {
+        uint32_t o = pool + 8 + (uint32_t)k * OBJ_SIZE, spr = wr_rd32(o + 4);
+        int m = (int)wr_rd32(o + 0x18);
+        if (!spr || m < M_PHONE_RED0 || m > M_PHONE_GREEN1 || !wr_mem_valid(spr, 0x20))
+            continue;
+        float dx = q14(wr_rd32(spr + 0x14)) - x, dy = q14(wr_rd32(spr + 0x18)) - y;
+        if (dx * dx + dy * dy <= r * r)
+            return 1;
+    }
+    return 0;
+}
+
 /* a car that is destroyed or going: damage s16 car+0x74 at its cap 32000 (blown up - the game's own test,
  * mission script 0x0047B834, police 0x004B139F) or car+0x88 5/6 (taken off the lists); docs/re/minimap.md 9.1b.
  * A wreck keeps its model. */
@@ -293,6 +309,75 @@ static int model_frame(int m)
         return -1;
     int f = wr_rd16(info + 0x1E);
     return f < 2048 ? f : -1;
+}
+
+/* ---- OWN WAYPOINT (maintainer 2026-12-04) -----------------------------------------------------------------------
+ * Set on the PAUSE MAP with a cursor (gta2_menu.c moves it, A / Enter sets or removes); shown on the minimap (on its
+ * rim towards it when outside - the way to go) and the big map; gone when the player gets there or the district
+ * changes. Blocks, as the map. */
+#define C_WAYPOINT RGB(40, 255, 190)
+#define C_WAYPOINT_DIM RGB(10, 120, 90)
+#define WP_REACHED 2.5f   /* blocks */
+static int g_wp_on;
+static float g_wp_x, g_wp_y, g_cur_x, g_cur_y;
+static char g_wp_gmp[256];
+
+static void waypoint_blip(float pz)
+{
+    if (!g_wp_on)
+        return;
+    if (strcmp(g_wp_gmp, g_gmp)) {   /* another district */
+        g_wp_on = 0;
+        return;
+    }
+    uint32_t ped = gta2_player_ped();
+    if (ped && wr_mem_valid(ped, 0x1B8)) {
+        float dx = q14(wr_rd32(ped + 0x1AC)) - g_wp_x, dy = q14(wr_rd32(ped + 0x1B0)) - g_wp_y;
+        if (dx * dx + dy * dy < WP_REACHED * WP_REACHED) {
+            g_wp_on = 0;
+            wr_log("waypoint: reached %.1f,%.1f", g_wp_x, g_wp_y);
+            return;
+        }
+    }
+    /* a blinking cross as the map's cursor (maintainer 2026-12-05), mint and a darker mint, so it is not the cursor */
+    uint32_t c = (wr_time_ms() / 400u) % 2u ? C_WAYPOINT : C_WAYPOINT_DIM;
+    add_blip(g_wp_x, g_wp_y, pz, SH_CROSS, c, 3, 1.6f);   /* the church's cross (maintainer 2026-12-05), mint */   /* 3: always shown, on the rim when outside */
+}
+
+/* the MAP page opens: the cursor on the waypoint, else on the player */
+void gta2_radar_cursor_reset(void)
+{
+    uint32_t ped = gta2_player_ped();
+    if (g_wp_on && !strcmp(g_wp_gmp, g_gmp)) {
+        g_cur_x = g_wp_x, g_cur_y = g_wp_y;
+    } else if (ped && wr_mem_valid(ped, 0x1B8)) {
+        g_cur_x = q14(wr_rd32(ped + 0x1AC));
+        g_cur_y = q14(wr_rd32(ped + 0x1B0));
+    } else {
+        g_cur_x = g_cur_y = MAP_N / 2.0f;
+    }
+}
+
+void gta2_radar_cursor_move(float dx, float dy)
+{
+    g_cur_x = fminf(fmaxf(g_cur_x + dx, 0.5f), MAP_N - 0.5f);
+    g_cur_y = fminf(fmaxf(g_cur_y + dy, 0.5f), MAP_N - 0.5f);
+}
+
+/* A / Enter on the map: on the waypoint (within 3 blocks) removes it, anywhere else sets it there; 1 = set */
+int gta2_radar_waypoint_toggle(void)
+{
+    float dx = g_cur_x - g_wp_x, dy = g_cur_y - g_wp_y;
+    if (g_wp_on && dx * dx + dy * dy < 9.0f) {
+        g_wp_on = 0;
+        wr_log("waypoint: removed");
+        return 0;
+    }
+    g_wp_on = 1;
+    g_wp_x = g_cur_x, g_wp_y = g_cur_y;
+    snprintf(g_wp_gmp, sizeof g_wp_gmp, "%s", g_gmp);
+    wr_log("waypoint: set at %.1f,%.1f", g_wp_x, g_wp_y);
+    return 1;
 }
 
 static void add_blip_obj(float x, float y, float z, int shape, uint32_t colour, float size, int model)
@@ -557,6 +642,7 @@ static void collect_blips(float pz)
             add_blip(q14(wr_rd32(t + 0x14)), q14(wr_rd32(t + 0x18)), q14(wr_rd32(t + 0x1C)), SH_CIRCLE, c,
                      phone ? 2 : 1, 1.35f);
         }
+    waypoint_blip(pz);
 }
 
 static int arrow_ready(void);
@@ -1022,12 +1108,27 @@ int gta2_radar_draw_full(X86Ctx *ctx, float x, float y, float s)
     view pv = { sx - v.s / 2, sy - v.s / 2, v.s, px, py, v.r };
     draw_player(&pv, px, py, player_angle(ped));
     v.s = keep;
+    /* the waypoint cursor: a cross, blinking a little so it stands out from the symbols */
+    if (shapes_ready()) {
+        float cx, cy, d = fmaxf(12.0f, v.s / 22.0f);   /* a little bigger than the marker */
+        to_screen(&v, g_cur_x, g_cur_y, &cx, &cy);
+        uint32_t c = (wr_time_ms() / 350u) % 2u ? 0xFFFFFFFFu : C_WAYPOINT;
+        float u0 = (float)SH_CROSS / SH_N;
+        gbh_port_atlas_quad(g_shapes, cx - d / 2, cy - d / 2, d, d, u0, 0, u0 + 1.0f / SH_N, 1, c, 0);
+    }
     draw_frame(&v);
     return 1;
 }
 
+/* a subtitle (pager / speaker message) up this frame: [HUD+0xE4 +0x6F8] != 0, HUD = sub_004CA440's ecx (see below);
+ * the time it was last seen - the autosave takes a job brief at a phone as the job's start (gta2_saveany.c) */
+uint32_t g_gta2_subtitle_ms;   /* wr_time_ms(); 0 = never */
+
 void gta2_radar_draw(X86Ctx *ctx)
 {
+    uint32_t hud0 = ctx->r_ecx;
+    if (hud0 && wr_mem_valid(hud0 + 0xE4 + 0x6F8, 4) && wr_rd32(hud0 + 0xE4 + 0x6F8))
+        g_gta2_subtitle_ms = wr_time_ms() | 1;
     if (!opt_get(OPT_MINIMAP))
         return;
     float px, py, pz;

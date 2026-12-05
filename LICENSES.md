@@ -14,6 +14,9 @@
   port (issue #1): MIT, see `examples/mods/rtx-remix/LICENSE.gta2-rtx-remix`. Its `deps/bridge_api/` headers are
   NVIDIA's RTX Remix API (MIT, notice in each file). The RTX Remix runtime itself (dxvk-remix, zlib) is not part of
   the repository or the mod download; the player gets it from its own release.
+- **The button and key symbols** of the menus (`src/gta2_prompts.h`, made by `tools/make_prompts.py`): Kenney's
+  [Input Prompts](https://kenney.nl/assets/input-prompts) 1.5A, CC0 1.0 (public domain); the PlayStation ones
+  recoloured to the PS1 look.
 - **The translations pack** (`GTA2-translations.pak`): the translated texts by this project; the fonts in it are
   Noto Sans and Noto Sans CJK (SIL Open Font License 1.1).
 

@@ -50,7 +50,7 @@ enum {
     OPT_BLIP_FRENZY,       /* OFF / ON: kill frenzies, also on cars */
     OPT_BLIP_POLICE,       /* OFF / ON: police / law cars (maintainer 2026-11-27) */
     OPT_DAY_NIGHT,         /* OFF / ON: the DAY / NIGHT cycle (gta2_daynight.c) */
-    /* ENHANCEMENTS > DAY / NIGHT page (maintainer 2026-11-28): PRESET 1 / 2 / 3 = 24 / 48 / 96 real minutes a day,
+    /* ENHANCEMENTS > DAY / NIGHT page (maintainer 2026-11-28): PRESET 1 / 2 / 3 / 4 = 12 / 24 / 48 / 96 real minutes,
      * CUSTOM = the four phases' own lengths; the four are numeric: choice 0 = OFF (skipped), 1 = 0 s (that phase for
      * good, the others OFF), k = k-1 s (settings day_len / sunset_len / night_len / sunrise_len: off / 0 / <s>) */
     OPT_DAY_PRESET,
@@ -90,6 +90,8 @@ enum {
     OPT_TRACKS_LEN,        /* RANDOM / SHORT / MEDIUM / LONG: how far the tyres stay bloody */
     OPT_CAMERA_DISTANCE_CAR, /* as OPT_CAMERA_DISTANCE, in a car (issues #17, #18: on foot and in a car apart; no menu line) */
     OPT_PAUSE_BACK,        /* DARK / CLEAR / BORDER: the pause menu's background (maintainer 2026-12-03) */
+    OPT_CAMERA_SPEED,      /* OFF / 0.8X .. 2.0X: in a car the view glides out to this at top speed (issue #18) */
+    OPT_AUTOSAVE,          /* OFF / ON: with SAVE ANYWHERE, an autosave when a job starts (LOAD GAME > AUTOSAVE) */
     OPT_COUNT
 };
 
@@ -109,6 +111,7 @@ int         opt_is_numeric(int id);           /* choice = a number (DAY / NIGHT'
  * (ON FOOT / IN A CAR / CAMERA, the MODERN functions, PROFILE 1-3) and walks as MOVEMENT says (CLASSIC / MODERN).
  *   SCHEME_SLOTS()      the buttons work by function (MODERN's fixed layout or CUSTOM's own)
  *   SCHEME_MODERNISH()  the modern walking: the stick walks where it points, the right stick aims */
+#define DPRESET_CUSTOM 4   /* DAY / NIGHT > PRESET: 0..3 = PRESET 1..4 (12 / 24 / 48 / 96 min), 4 = CUSTOM */
 enum { SCHEME_CLASSIC, SCHEME_MODERN, SCHEME_CUSTOM };
 #define SCHEME_IS(v) (opt_get(OPT_CONTROL_SCHEME) == (v))
 #define SCHEME_SLOTS() (SCHEME_IS(SCHEME_MODERN) || SCHEME_IS(SCHEME_CUSTOM))

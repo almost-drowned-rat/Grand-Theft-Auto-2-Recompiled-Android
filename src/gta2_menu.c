@@ -38,6 +38,8 @@
 #include "mods/gta2_mods.h"
 #include "platform/wr_platform.h"
 #include "wr.h"
+#include "gta2_prompts.h"   /* the button / key symbols (Kenney's Input Prompts, CC0) */
+#include <SDL3/SDL.h>
 
 #include <ctype.h>
 #include <stdio.h>
@@ -74,14 +76,15 @@ enum { SND_UP = 1, SND_DOWN = 2, SND_VALUE = 3, SND_SELECT = 5, SND_BACK = 6 };
 enum { VP_ROOT, VP_SOUND, VP_DISPLAY, VP_PERF, VP_LANG, VP_CONTROLS, VP_CHEATS, VP_EXIT, VP_PAUSE, VP_QUIT, VP_RESTART,
        VP_QUITPROG, VP_MAPPING, VP_GAMEPLAY, VP_SHADERS, VP_SHBROWSE, VP_SHPARAMS, VP_OVERVIEW, VP_PADVIEW, VP_SOUNDTRACK,
        VP_MINIMAP, VP_MAP, VP_ANALOGUE, VP_SPRINTBAR, VP_DAYNIGHT, VP_NEWS, VP_GORE, VP_CAMERA,
-       VP_MODS, VP_MOD, VP_MODRESTART, VP_COUNT };
+       VP_MODS, VP_MOD, VP_MODRESTART, VP_SAVESLOTS, VP_OVERWRITE, VP_LOADSLOTS, VP_COUNT };
 enum { L_PAGE, L_OPT, L_VOL, L_CHEAT, L_LANG, L_ACTION, L_BACK, L_DEVICE, L_BIND, L_SHON, L_SHPRESET, L_SHITEM, L_SHRES, L_SHPARAMS, L_SHPARAM, L_OVR, L_PADVIEW, L_MTSRC, L_MTMODE, L_PROFILE, L_SUBPAGE /* a page entered from a line of its own: drawn at the right edge with a ">" */,
        L_HEAD /* a heading or an empty line: not chosen, the cursor passes over it */,
        L_SAVE /* SAVE GAME (issue #6): its value is why not, if a save is refused now */,
        L_MODENT /* MODS: a mod (arg = its index), opens its page */, L_MODON /* the mod's ON / OFF (code mods) */,
-       L_MODOPT /* a line of the mod's own (arg = mod << 8 | option) */ };
+       L_MODOPT /* a line of the mod's own (arg = mod << 8 | option) */,
+       L_SLOTSAVE /* SAVE GAME > a manual slot (arg 1..10) */, L_SLOTLOAD /* LOAD GAME > a slot (arg 0 = AUTOSAVE) */ };
 enum { ACT_UNLOCK_AREAS = 1, ACT_RESTART_NOW, ACT_RESTART_LATER, ACT_EXIT_NO, ACT_EXIT_YES, ACT_RESUME, ACT_QUIT_YES,
-       ACT_RESTART_YES, ACT_NO, ACT_QUITPROG_YES, ACT_TEST_PICTURE, ACT_DEBUG_SINK, ACT_DEBUG_BACK };
+       ACT_RESTART_YES, ACT_NO, ACT_QUITPROG_YES, ACT_TEST_PICTURE, ACT_DEBUG_SINK, ACT_DEBUG_BACK, ACT_OVERWRITE_YES };
 enum { VOL_MUSIC, VOL_SFX };
 enum { HOST_FRONTEND, HOST_PAUSE };
 static int g_host = HOST_FRONTEND;   /* where the menu is drawn: the frontend's page 12 or the pause menu */
@@ -210,12 +213,14 @@ static const mline l_gameplay[] = { { "LANGUAGE", L_LANG, 0 }, { "MINIMAP", L_PA
                                     { NULL, L_OPT, OPT_PEDESTRIANS }, { NULL, L_OPT, OPT_TRAFFIC },
                                     { NULL, L_OPT, OPT_LIGHTING },        /* ORIGINAL / ENHANCED (docs/re/lighting.md) */
                                     { NULL, L_OPT, OPT_SAVE_ANYWHERE },   /* SAVE GAME / LOAD GAME (issue #6) */
+                                    { NULL, L_OPT, OPT_AUTOSAVE },        /* an autosave when a job starts */
                                     { NULL, L_OPT, OPT_PUNCH },           /* PR #7: X on foot, CUSTOM MAPPING */
                                     };
 /* ENHANCEMENTS > CAMERA (maintainer 2026-12-03): MANUAL CAMERA (+ the fixed camera, issue #6), its distances on foot and
  * in a car (issues #17, #18; the camera buttons step the one of the moment), CAMERA PAN (PR #7: SPECIAL 2 + right stick) */
 static const mline l_camera[] = { { NULL, L_OPT, OPT_MANUAL_CAMERA }, { NULL, L_OPT, OPT_CAMERA_DISTANCE },
-                                  { NULL, L_OPT, OPT_CAMERA_DISTANCE_CAR }, { NULL, L_OPT, OPT_CAMERA_PAN } };
+                                  { NULL, L_OPT, OPT_CAMERA_DISTANCE_CAR }, { NULL, L_OPT, OPT_CAMERA_SPEED },
+                                  { NULL, L_OPT, OPT_CAMERA_PAN } };
 /* ENHANCEMENTS > GORE (maintainer 2026-12-03): the bodies, the pools, the tracks - each on its own */
 /* BLOOD first: the game's own blood switch (do_blood); OFF = no blood at all, so no pools and no tracks either */
 static const mline l_gore[] = { { "BLOOD", L_CHEAT, CHEAT_BLOOD }, { NULL, L_OPT, OPT_KEEP_BODIES }, { NULL, L_OPT, OPT_BIG_POOLS },
@@ -265,6 +270,22 @@ static const mline l_map[] = { { "BACK", L_BACK, 0 } };
 static const mline l_quitprog[] = { { "NO", L_ACTION, ACT_NO }, { "YES", L_ACTION, ACT_QUITPROG_YES } };
 static const mline l_quit[] = { { "NO", L_ACTION, ACT_NO }, { "YES", L_ACTION, ACT_QUIT_YES } };
 static const mline l_restart[] = { { "NO", L_ACTION, ACT_NO }, { "YES", L_ACTION, ACT_RESTART_YES } };
+/* save slots (maintainer 2026-12-04): SAVE GAME opens SLOT 1-10 (a used one asks OVERWRITE?), LOAD GAME in the main
+ * menu AUTOSAVE + SLOT 1-10, each loadable on its own; the values say EMPTY or the district and when */
+static const mline l_saveslots[] = {
+    { "SAVE 1", L_SLOTSAVE, 1 }, { "SAVE 2", L_SLOTSAVE, 2 }, { "SAVE 3", L_SLOTSAVE, 3 }, { "SAVE 4", L_SLOTSAVE, 4 },
+    { "SAVE 5", L_SLOTSAVE, 5 }, { "SAVE 6", L_SLOTSAVE, 6 }, { "SAVE 7", L_SLOTSAVE, 7 }, { "SAVE 8", L_SLOTSAVE, 8 },
+    { "SAVE 9", L_SLOTSAVE, 9 }, { "SAVE 10", L_SLOTSAVE, 10 },
+};
+static const mline l_overwrite[] = { { "NO", L_ACTION, ACT_NO }, { "YES", L_ACTION, ACT_OVERWRITE_YES } };
+static const mline l_loadslots[] = {
+    { "AUTOSAVE", L_SLOTLOAD, 0 },
+    { "SAVE 1", L_SLOTLOAD, 1 }, { "SAVE 2", L_SLOTLOAD, 2 }, { "SAVE 3", L_SLOTLOAD, 3 }, { "SAVE 4", L_SLOTLOAD, 4 },
+    { "SAVE 5", L_SLOTLOAD, 5 }, { "SAVE 6", L_SLOTLOAD, 6 }, { "SAVE 7", L_SLOTLOAD, 7 }, { "SAVE 8", L_SLOTLOAD, 8 },
+    { "SAVE 9", L_SLOTLOAD, 9 }, { "SAVE 10", L_SLOTLOAD, 10 },
+};
+static int g_slot_pick;   /* OVERWRITE?: the slot asked about */
+static int g_main_n = 3;   /* the main menu's lines (4 with LOAD GAME): EXIT GAME is the last */
 
 static mpage g_pages[VP_COUNT] = {
     [VP_ROOT]    = { "RECOMP OPTIONS", -1, l_root, (int)(sizeof l_root / sizeof l_root[0]) },
@@ -298,6 +319,9 @@ static mpage g_pages[VP_COUNT] = {
     [VP_MODS]    = { "MODS", VP_ROOT, l_mods, 0 },
     [VP_MOD]     = { g_mod_title, VP_MODS, l_mod, 0 },
     [VP_MODRESTART] = { "RESTART?", VP_MODS, l_lang_restart, 2 },   /* a mod switched: RESTART NOW / LATER */
+    [VP_SAVESLOTS] = { "SAVE GAME", VP_PAUSE, l_saveslots, GTA2_SAVE_SLOTS },
+    [VP_OVERWRITE] = { "OVERWRITE?", VP_SAVESLOTS, l_overwrite, 2 },
+    [VP_LOADSLOTS] = { "LOAD GAME", -1, l_loadslots, GTA2_SAVE_SLOTS + 1 },
 };
 
 /* ---- state --------------------------------------------------------------------------------- */
@@ -312,10 +336,11 @@ static uint32_t g_strbuf;        /* guest u16 text buffer */
 /* languages: the game's own gxt files (Option\language, first letter) */
 /* + the translations pak's (p r c n: drawn by src/gta2_text.c); 'j' = the game's own kanji path, never offered
  * (it needs a kanji.dat no edition ships). Names in the game font's letters. */
-static const char g_lang_code[] = "efgisprnc";
-#define N_LANG 9
+/* b = Portuguese (Brazil), t = Portuguese (Portugal) - maintainer 2026-12-04, issue #20 */
+static const char g_lang_code[] = "efgispbtrnc";
+#define N_LANG 11
 static const char *const g_lang_name[] = { "ENGLISH", "FRANCAIS", "DEUTSCH", "ITALIANO", "ESPANOL", "POLSKI",
-                                           "RUSSKIJ", "NIHONGO", "ZHONGWEN" };
+                                           "PORTUGUES BR", "PORTUGUES PT", "RUSSKIJ", "NIHONGO", "ZHONGWEN" };
 static int g_lang_have[N_LANG], g_lang_start = -1, g_lang_sel;
 
 static uint32_t fe(void) { return wr_rd32(FE_PTR); }
@@ -413,7 +438,7 @@ static void upper_text(const char *s, char *out, size_t cap)
 static int g_dn_edit;   /* 0 = not editing, 1 = minutes, 2 = seconds (the current line) */
 static int dn_custom_line(const mline *l)
 {
-    return l->kind == L_OPT && l->arg >= OPT_DAY_SECS && l->arg <= OPT_SUNRISE_SECS && opt_get(OPT_DAY_PRESET) == 3;
+    return l->kind == L_OPT && l->arg >= OPT_DAY_SECS && l->arg <= OPT_SUNRISE_SECS && opt_get(OPT_DAY_PRESET) == DPRESET_CUSTOM;
 }
 /* the page's hint: how long a whole day lasts (the four lengths added up); CUSTOM also how the lengths work */
 static void dn_hint(const char **h0, const char **h1, const char **h2)
@@ -429,13 +454,13 @@ static void dn_hint(const char **h0, const char **h1, const char **h2)
         snprintf(b, sizeof b, "ONE PHASE FOR GOOD");
     else if (!secs)
         snprintf(b, sizeof b, "ALWAYS DAY");
-    else if (opt_get(OPT_DAY_PRESET) == 3)
+    else if (opt_get(OPT_DAY_PRESET) == DPRESET_CUSTOM)
         snprintf(b, sizeof b, "A DAY LASTS %d MIN %d S", secs / 60, secs % 60);
     else
         snprintf(b, sizeof b, "A DAY LASTS %d MINUTES", (secs + 30) / 60);
     *h0 = b;
     *h1 = *h2 = NULL;
-    if (opt_get(OPT_DAY_PRESET) == 3) {
+    if (opt_get(OPT_DAY_PRESET) == DPRESET_CUSTOM) {
         *h1 = g_dn_edit == 2 ? "OK WHEN DONE" : g_dn_edit ? "OK FOR SECONDS" : "OK SETS MIN AND S";
         *h2 = "0 KEEPS THAT PHASE";
     }
@@ -515,6 +540,8 @@ static void line_value(const mline *l, char *v, size_t cap)
         break;
     case L_MODON: snprintf(v, cap, "%s", gta2_mods_on(l->arg) ? "ON" : "OFF"); break;
     case L_MODOPT: snprintf(v, cap, "%s", gta2_mods_opt_choice(l->arg >> 8, l->arg & 0xFF)); break;
+    case L_SLOTSAVE:
+    case L_SLOTLOAD: gta2_saveany_slot_info(l->arg, v, cap); break;
     case L_SAVE: {   /* why a save is refused now (empty = allowed) */
         const char *why = gta2_saveany_refusal();
         snprintf(v, cap, "%s", why ? why : "");
@@ -779,7 +806,7 @@ void gta2_menu_frontend_built(uint32_t f)
      * when this profile has a save-anywhere save: items 1, 2 move down, the new item 1 is PLAY's copy with its own
      * text and the do-nothing action 0x10C (Enter on it is taken in gta2_menu_input). Page 0: u16 count at fe+0x122,
      * item i at fe+0x126 + i*0x82 (+4 y, +6 text, +0x80 action), cursor markers at fe+0xCAC + 6*i (x, y, visible). */
-    if (wr_rd16(f + 0x122) == 3 && !wr_rd32(0x00673E2Cu) && opt_get(OPT_SAVE_ANYWHERE) && gta2_saveany_exists()) {
+    if (wr_rd16(f + 0x122) == 3 && !wr_rd32(0x00673E2Cu) && opt_get(OPT_SAVE_ANYWHERE) && gta2_saveany_any()) {
         uint32_t it = f + 0x126, mk = f + 0xCAC;
         memmove(wr_ptr(it + 3 * 0x82), wr_ptr(it + 2 * 0x82), 0x82);
         memmove(wr_ptr(it + 2 * 0x82), wr_ptr(it + 1 * 0x82), 0x82);
@@ -795,6 +822,8 @@ void gta2_menu_frontend_built(uint32_t f)
         }
         wr_wr16(f + 0x122, 4);
     }
+    if (wr_rd16(f + 0x122) == 3 || wr_rd16(f + 0x122) == 4)
+        g_main_n = wr_rd16(f + 0x122);
     prepare_page(f);
 }
 
@@ -912,7 +941,7 @@ static void go_back(X86Ctx *ctx, uint32_t f)
     if (parent < 0) {   /* leave to the main menu, cursor on the line that led here */
         uint32_t a = 0;
         call_this(ctx, FN_GOTO_PAGE, f, 1, &a);
-        g_post_cursor = g_vp == VP_EXIT ? 2 : 1;   /* set after the game's input step */
+        g_post_cursor = g_vp == VP_EXIT ? g_main_n - 1 : 1;   /* set after the game's input step (LOAD GAME: 1) */
         return;
     }
     g_vp = parent;
@@ -1116,6 +1145,7 @@ static void key_repeat(const uint8_t held[4], int *up, int *down, int *left, int
 }
 
 /* One step of the port's menu (frontend page 12 or the pause menu). */
+static int g_clear_req;   /* Delete / Backspace / pad Square pressed this step (set by the two callers) */
 static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int down, int enter, int esc,
                       int defaults)
 {
@@ -1128,6 +1158,17 @@ static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int 
     }
     const mpage *pg = &g_pages[g_vp];
     const mline *l = &pg->l[g_cur];
+    /* Square / X (pad) or Delete / Backspace (keyboard) on a CUSTOM MAPPING line: on no button (maintainer 2026-12-05) */
+    if (g_clear_req) {
+        g_clear_req = 0;
+        if (g_cur >= 0 && g_cur < pg->n && l->kind == L_BIND) {
+            gta2_bind_clear(g_map_keyboard, l->arg);
+            if (g_map_keyboard)
+                wr_call_guest(ctx, FN_READ_CONTROLS, 0, NULL);
+            wr_wr32(FE_SOUND, SND_BACK);
+            return;
+        }
+    }
     if (g_dn_edit && !dn_custom_line(l))
         g_dn_edit = 0;
     if (g_dn_edit && (esc || enter || left || right)) {   /* DAY / NIGHT CUSTOM: entering minutes, then seconds */
@@ -1203,11 +1244,30 @@ static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int 
             wr_wr32(FE_SOUND, SND_SELECT);
         } else if (l->kind == L_ACTION && l->arg == ACT_RESUME) {
             pause_close(ctx, 1);
-        } else if (l->kind == L_SAVE) {   /* SAVE GAME: saved -> back into the game, the HUD says "saved" */
-            if (gta2_saveany_save(ctx))
+        } else if (l->kind == L_SAVE) {   /* SAVE GAME: the slot page; refused: the reason is on the line */
+            if (gta2_saveany_refusal()) {
+                wr_wr32(FE_SOUND, SND_BACK);
+            } else {
+                open_vpage(VP_SAVESLOTS);
+                wr_wr32(FE_SOUND, SND_SELECT);
+            }
+        } else if (l->kind == L_SLOTSAVE || (l->kind == L_ACTION && l->arg == ACT_OVERWRITE_YES)) {
+            int s = l->kind == L_SLOTSAVE ? l->arg : g_slot_pick;
+            if (l->kind == L_SLOTSAVE && gta2_saveany_slot_used(s)) {   /* a used slot: OVERWRITE? (NO first) */
+                g_slot_pick = s;
+                open_vpage(VP_OVERWRITE);
+                g_cur = 0;
+                wr_wr32(FE_SOUND, SND_SELECT);
+            } else if (gta2_saveany_save(ctx, s)) {   /* saved -> back into the game, the HUD says "saved" */
                 pause_close(ctx, 1);
+            } else {
+                wr_wr32(FE_SOUND, SND_BACK);
+            }
+        } else if (l->kind == L_SLOTLOAD) {   /* an empty slot does nothing */
+            if (gta2_saveany_load(ctx, f, l->arg))
+                wr_wr32(FE_SOUND, SND_SELECT);
             else
-                wr_wr32(FE_SOUND, SND_BACK);   /* refused: the reason is on the line */
+                wr_wr32(FE_SOUND, SND_BACK);
         } else if (l->kind == L_ACTION && l->arg == ACT_NO) {
             go_back(ctx, f);
         } else if (l->kind == L_ACTION && (l->arg == ACT_QUIT_YES || l->arg == ACT_RESTART_YES)) {
@@ -1276,13 +1336,34 @@ int gta2_menu_input(X86Ctx *ctx)
             wr_log("menu: page %u edges %08X %08X", page, wr_rd32(f + FE_EDGE), wr_rd32(f + FE_EDGE + 4));
     }
     uint16_t n0 = page == 0 ? wr_rd16(f + 0x122) : 0;
-    if (n0 == 4 && wr_rd8(f + FE_EDGE + 4) && wr_rd16(f + FE_PAGES + 0xBC6) == 1) {   /* Enter on LOAD GAME */
+    if (n0 == 4 && wr_rd8(f + FE_EDGE + 4) && wr_rd16(f + FE_PAGES + 0xBC6) == 1) {   /* Enter on LOAD GAME: the slots */
         wr_wr8(f + FE_EDGE + 4, 0);
-        if (gta2_saveany_load(ctx, f))
-            wr_wr32(FE_SOUND, SND_SELECT);
-        else
-            wr_wr32(FE_SOUND, SND_BACK);
+        uint32_t a = PORT_PAGE;
+        call_this(ctx, FN_GOTO_PAGE, f, 1, &a);
+        lang_init();
+        g_vp = VP_LOADSLOTS;
+        g_cur = g_top = 0;
+        for (int s = 0; s <= GTA2_SAVE_SLOTS; s++)   /* the cursor on the first used slot */
+            if (gta2_saveany_slot_used(s)) {
+                g_cur = s;
+                break;
+            }
+        g_last_page = PORT_PAGE;
+        wr_wr32(FE_SOUND, SND_SELECT);
         return 1;
+    }
+    if (page == 1 && wr_rd8(f + FE_EDGE + 4)) {   /* PLAY page: Enter on RESUME SAVED STATUS (action 0x104) */
+        uint32_t pg1 = f + FE_PAGES + PAGE_SIZE;
+        uint16_t cur = wr_rd16(pg1 + 0xBC6);
+        int s = cur < wr_rd16(pg1) && wr_rd16(pg1 + 4 + cur * 0x82u + 0x80) == 0x104 ? gta2_saveany_newest() : -1;
+        if (getenv("WR_MENU_LOG"))
+            wr_log("menu: play page enter, line %u of %u, action %04X, newest slot %d", cur, wr_rd16(pg1),
+                   cur < 16 ? wr_rd16(pg1 + 4 + cur * 0x82u + 0x80) : 0, s);
+        if (s >= 0) {   /* a slot is newer than the church save: that one (the newest save, whatever made it) */
+            wr_wr8(f + FE_EDGE + 4, 0);
+            wr_wr32(FE_SOUND, gta2_saveany_load(ctx, f, s) ? SND_SELECT : SND_BACK);
+            return 1;
+        }
     }
     if (n0 == 3 || n0 == 4) {   /* main menu: Esc, or Enter on EXIT GAME (the last line; 4 with LOAD GAME) */
         int esc0 = wr_rd8(f + FE_EDGE + 5);
@@ -1346,6 +1427,10 @@ int gta2_menu_input(X86Ctx *ctx)
     uint8_t home = wr_rd8(f + 8 + 0xC7) & 0x80;
     int defaults = home && !home_prev;
     home_prev = home;
+    static uint8_t del_prev;
+    uint8_t del = (wr_rd8(f + 8 + 0xD3) | wr_rd8(f + 8 + 0x0E)) & 0x80;   /* Delete / Backspace (pad Square) */
+    g_clear_req = del && !del_prev;
+    del_prev = del;
     menu_keys(ctx, f, left, right, up, down, enter, esc, defaults);
     return 1;
 }
@@ -1413,6 +1498,331 @@ static void draw_padview(X86Ctx *ctx, int sw, int sh, uint16_t font, uint16_t hi
     put_text(ctx, v, (sw - text_w(ctx, v, hi, title_sc)) / 2, (int)(410 * fy), hi, title_sc);
 }
 
+/* ---- KEY HINTS (maintainer 2026-12-05) ---------------------------------------------------------------------------
+ * In every menu, at the bottom right: line 1 CONFIRM and BACK, line 2 (pages that have them) CLEAR and DEFAULT, the
+ * symbols of a column one above the other. The device used last decides the symbols: the keyboard's keys, or the
+ * pad's own buttons (Xbox A B X Y, PlayStation's four shapes, Nintendo's B A Y X - by their place on the pad). */
+enum { HD_KEYS, HD_XBOX, HD_PS, HD_NIN };
+enum { HB_SOUTH, HB_EAST, HB_WEST, HB_NORTH };   /* CONFIRM, BACK, CLEAR, DEFAULT */
+/* The symbols: Kenney's "Input Prompts" (CC0, www.kenney.nl) in one atlas, src/gta2_prompts.h (tools/make_prompts.py).
+ * A cell's picture fills about 3/4 of it: drawn at SYM_D times the text's height, a symbol is a little taller than
+ * the text, SYM_W of that is its room in a line. */
+#define SYM_D 1.2f   /* maintainer 2026-12-05: smaller, room between the lines (was 1.75, then 1.45) */
+#define SYM_W 0.8f
+static void *g_pr_tex;
+static int g_pr_failed;
+
+static int pr_ready(void)
+{
+    if (g_pr_tex)
+        return 1;
+    if (g_pr_failed)
+        return 0;
+    SDL_IOStream *io = SDL_IOFromConstMem(k_pr_png, sizeof k_pr_png);
+    SDL_Surface *s = io ? SDL_LoadPNG_IO(io, true) : NULL;
+    SDL_Surface *c = s ? SDL_ConvertSurface(s, SDL_PIXELFORMAT_RGBA32) : NULL;
+    if (s)
+        SDL_DestroySurface(s);
+    uint32_t *img = c ? malloc((size_t)c->w * (size_t)c->h * 4) : NULL;
+    if (img) {
+        for (int y = 0; y < c->h; y++)
+            memcpy(img + (size_t)y * (size_t)c->w, (const uint8_t *)c->pixels + (size_t)y * (size_t)c->pitch,
+                   (size_t)c->w * 4);
+        g_pr_tex = gbh_port_atlas_create(img, (uint32_t)c->w, (uint32_t)c->h);
+        free(img);
+    }
+    if (c)
+        SDL_DestroySurface(c);
+    if (!g_pr_tex) {
+        g_pr_failed = 1;
+        wr_log("menu: the button symbols did not load (%s) - text instead", SDL_GetError());
+        return 0;
+    }
+    return 1;
+}
+
+static void pr_draw(int cell, float cx, float cy, float d)
+{
+    float u0 = (float)(cell % PR_COLS) / PR_COLS, v0 = (float)(cell / PR_COLS) / PR_ROWS;
+    gbh_port_atlas_quad(g_pr_tex, cx - d / 2, cy - d / 2, d, d, u0, v0, u0 + 1.0f / PR_COLS, v0 + 1.0f / PR_ROWS,
+                        0xFFFFFFFFu, 0);
+}
+
+/* a pad control's cell for this pad kind (the atlas: the same order for each kind); -1 = none (HOME / GUIDE) */
+static int pr_pad_cell(int kind, int c)
+{
+    int base = kind == 2 /* HD_PS */ ? PR_P_SOUTH : kind == 3 /* HD_NIN */ ? PR_N_SOUTH : PR_X_SOUTH;
+    switch (c) {
+    case WR_PAD_SOUTH: return base + 0;
+    case WR_PAD_EAST: return base + 1;
+    case WR_PAD_WEST: return base + 2;
+    case WR_PAD_NORTH: return base + 3;
+    case WR_PAD_LB: return base + 4;
+    case WR_PAD_RB: return base + 5;
+    case WR_PAD_LT: return base + 6;
+    case WR_PAD_RT: return base + 7;
+    case WR_PAD_LSTICK: return base + 8;
+    case WR_PAD_RSTICK: return base + 9;
+    case WR_PAD_START: return base + 10;
+    case WR_PAD_BACK: return base + 11;
+    case WR_PAD_DPAD_UP: return base + 12;
+    case WR_PAD_DPAD_DOWN: return base + 13;
+    case WR_PAD_DPAD_LEFT: return base + 14;
+    case WR_PAD_DPAD_RIGHT: return base + 15;
+    case WR_PAD_LEFT_STICK_LEFT: return base + 16;
+    case WR_PAD_LEFT_STICK_RIGHT: return base + 17;
+    case WR_PAD_LEFT_STICK_UP: return base + 18;
+    case WR_PAD_LEFT_STICK_DOWN: return base + 19;
+    case WR_PAD_RIGHT_STICK_LEFT: return base + 20;
+    case WR_PAD_RIGHT_STICK_RIGHT: return base + 21;
+    case WR_PAD_RIGHT_STICK_UP: return base + 22;
+    case WR_PAD_RIGHT_STICK_DOWN: return base + 23;
+    case 62 /* CTL_RS_ANY: the right stick, any direction */: return base + 24;
+    default: return -1;
+    }
+}
+
+/* a key's cell by its name (wr_key_name, SDL's); -1 = none: drawn as a key cap with the name */
+static int pr_key_cell(const char *name)
+{
+    for (int i = 0; i < (int)(sizeof k_pr_key_name / sizeof k_pr_key_name[0]); i++)
+        if (!strcmp(name, k_pr_key_name[i]))
+            return PR_K_0 + i;
+    return -1;
+}
+
+/* the first pad's kind (HD_KEYS = none); *ps_gen: 3, 4 or 5 for a PlayStation pad */
+static int pad_kind(int *ps_gen)
+{
+    int n = 0, kind = HD_KEYS, gen = 4;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    if (ids && n > 0) {
+        switch (SDL_GetGamepadTypeForID(ids[0])) {
+        case SDL_GAMEPAD_TYPE_PS3: kind = HD_PS, gen = 3; break;
+        case SDL_GAMEPAD_TYPE_PS4: kind = HD_PS, gen = 4; break;
+        case SDL_GAMEPAD_TYPE_PS5: kind = HD_PS, gen = 5; break;
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+            kind = HD_NIN; break;
+        default: kind = HD_XBOX; break;
+        }
+    }
+    SDL_free(ids);
+    /* tests: GTA2_PROMPTS=xbox / ps / switch shows that kind's symbols whatever pad is in */
+    const char *force = getenv("GTA2_PROMPTS");
+    if (force && kind != HD_KEYS)
+        kind = !strcmp(force, "ps") ? HD_PS : !strcmp(force, "switch") ? HD_NIN : !strcmp(force, "xbox") ? HD_XBOX : kind;
+    if (ps_gen)
+        *ps_gen = gen;
+    return kind;
+}
+
+/* the device used last: a real key -> the keyboard, a pad's button or stick -> that pad's kind */
+static int hint_device(void)
+{
+    static int dev = -1;
+    int nk = 0;
+    const bool *ks = SDL_GetKeyboardState(&nk);
+    int key = 0;
+    for (int i = 4; ks && i < nk && !key; i++)   /* 4: SDL_SCANCODE_A, the first real one */
+        key = ks[i];
+    if (key)
+        dev = HD_KEYS;
+    else if (wr_pad_controls() || dev < 0) {
+        int kind = pad_kind(NULL);
+        if (kind != HD_KEYS || dev < 0)
+            dev = kind;
+    }
+    return dev;
+}
+
+/* the keyboard's four (SDL's names): CONFIRM, BACK, CLEAR, DEFAULT */
+static const char *const k_hint_key[4] = { "RETURN", "ESCAPE", "DELETE", "HOME" };
+
+/* one symbol's room in the line (th = the text's height) */
+static float hint_sym_w(float th) { return th * SYM_D * SYM_W; }
+
+/* one symbol with its middle at (cx, cy); b = WR_PAD_SOUTH .. NORTH */
+static void hint_sym(int dev, int b, float cx, float cy, float th)
+{
+    int cell = dev == HD_KEYS ? pr_key_cell(k_hint_key[b]) : pr_pad_cell(dev, b);
+    if (cell >= 0)
+        pr_draw(cell, cx, cy, th * SYM_D);
+}
+
+/* the two lines in a W x H space; label[b] NULL = that one not shown (line 2 only when CLEAR or DEFAULT is) */
+static void draw_hints(X86Ctx *ctx, float W, float H, uint16_t font, uint32_t sc, const char *const label[4])
+{
+    if (!pr_ready())
+        return;
+    if (!g_strbuf)
+        g_strbuf = wr_galloc(256);
+    int dev = hint_device();
+    float th = (float)text_w(ctx, "M", font, sc) * 1.1f;   /* the game font: about as high as an M is wide */
+    if (th < 4)
+        return;
+    int two = label[HB_WEST] || label[HB_NORTH];
+    float gap = th * 0.5f, colgap = th * 1.6f, rowh = th * 1.9f, margin = th * 1.0f;
+    float symw[2] = { 0, 0 }, txtw[2] = { 0, 0 };
+    for (int b = 0; b < 4; b++) {
+        if (!label[b])
+            continue;
+        int c = b == HB_SOUTH || b == HB_WEST ? 0 : 1;
+        symw[c] = fmaxf(symw[c], hint_sym_w(th));
+        txtw[c] = fmaxf(txtw[c], (float)text_w(ctx, label[b], font, sc));
+    }
+    float colw[2] = { symw[0] + gap + txtw[0], symw[1] + gap + txtw[1] };
+    float total = colw[0] + (colw[0] > 0 && colw[1] > 0 ? colgap : 0) + colw[1];
+    float x0 = W - margin - total, ybot = H - margin - rowh / 2;
+    float ytop = two ? ybot - rowh : ybot;
+    gbh_port_rect(x0 - th * 0.6f, ytop - rowh / 2 - th * 0.1f, total + th * 1.2f, (ybot - ytop) + rowh + th * 0.2f,
+                  0x90000000u);
+    for (int b = 0; b < 4; b++) {
+        if (!label[b])
+            continue;
+        int c = b == HB_SOUTH || b == HB_WEST ? 0 : 1;
+        float xc = c ? x0 + colw[0] + (colw[0] > 0 ? colgap : 0) : x0;
+        float cy = b == HB_SOUTH || b == HB_EAST ? ytop : ybot;
+        hint_sym(dev, b, xc + symw[c] / 2, cy, th);
+        put_text(ctx, label[b], (int)(xc + symw[c] + gap), (int)(cy - th / 2), font, sc);
+    }
+}
+
+/* ---- CUSTOM MAPPING's bindings as the pad's own symbols (maintainer 2026-12-05) -----------------------------------
+ * The value of a binding line ("LB + A / X") is drawn as symbols of the pad that is connected (no pad: Xbox), the
+ * keyboard's keys as key caps; "/", "+", "-" and PRESS A BUTTON stay text. */
+#define CTL_RSTICK_ANY 62   /* gta2_input.c's CTL_RS_ANY: "the right stick, any direction" */
+
+/* a pad control by its name (wr_pad_control_name; "R-STICK" = any direction); -1 none */
+static int ctl_by_name(const char *s, size_t n)
+{
+    if (n == 7 && !strncmp(s, "R-STICK", 7))
+        return CTL_RSTICK_ANY;
+    for (int c = 0; c < WR_PAD_N; c++) {
+        const char *nm = wr_pad_control_name(c);
+        if (strcmp(nm, "-") && strlen(nm) == n && !strncmp(s, nm, n))
+            return c;
+    }
+    return -1;
+}
+
+/* a pad control's room: its symbol, or (HOME / GUIDE, none in the atlas) its name */
+static float ctl_w(X86Ctx *ctx, int kind, int c, uint16_t font, uint32_t sc, float th)
+{
+    if (pr_pad_cell(kind, c) >= 0)
+        return th * SYM_D * SYM_W;
+    return (float)text_w(ctx, wr_pad_control_name(c), font, sc);
+}
+
+/* a pad control's symbol, its left edge at x */
+static void ctl_draw(X86Ctx *ctx, int kind, int c, float x, float cy, uint16_t font, uint32_t sc, float th)
+{
+    int cell = pr_pad_cell(kind, c);
+    if (cell >= 0)
+        pr_draw(cell, x + th * SYM_D * SYM_W / 2, cy, th * SYM_D);
+    else
+        put_text(ctx, wr_pad_control_name(c), (int)x, (int)(cy - th / 2), font, sc);
+}
+
+/* a key: its symbol, else a key cap with its name (a light rim, dark inside) */
+static float cap_w(X86Ctx *ctx, const char *s, uint16_t font, uint32_t sc, float th)
+{
+    if (pr_key_cell(s) >= 0)
+        return th * SYM_D * SYM_W;
+    return (float)text_w(ctx, s, font, sc) + th * 0.9f;
+}
+static void cap_draw(X86Ctx *ctx, const char *s, float x, float cy, uint16_t font, uint32_t sc, float th)
+{
+    int cell = pr_key_cell(s);
+    if (cell >= 0) {
+        pr_draw(cell, x + th * SYM_D * SYM_W / 2, cy, th * SYM_D);
+        return;
+    }
+    float w = cap_w(ctx, s, font, sc, th), h = th * 1.2f;
+    gbh_port_rect(x, cy - h / 2, w, h, 0xFFF0F0F0u);
+    gbh_port_rect(x + 1.5f, cy - h / 2 + 1.5f, w - 3, h - 3, 0xFF303030u);
+    put_text(ctx, s, (int)(x + th * 0.45f), (int)(cy - th / 2), font, sc);
+}
+
+/* a binding line's value, its right edge at xr, the line's top at y; two passes: measure, then draw */
+static void bind_value_draw(X86Ctx *ctx, const char *v, int keyboard, float xr, int y, uint16_t font, uint32_t sc)
+{
+    if (!pr_ready()) {
+        put_text(ctx, v, (int)xr - text_w(ctx, v, font, sc), y, font, sc);
+        return;
+    }
+    int kind = pad_kind(NULL);
+    if (kind == HD_KEYS)
+        kind = HD_XBOX;   /* no pad: the Xbox names, as the text had them */
+    float th = (float)text_w(ctx, "M", font, sc) * 1.1f, cy = (float)y + th / 2, sp = th * 0.3f;
+    float total = 0, x = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass)
+            x = xr - total;
+        const char *p = v;
+        while (*p) {
+            const char *sep = NULL, *q = p;
+            for (; *q; q++)
+                if (!strncmp(q, " / ", 3) || !strncmp(q, " + ", 3)) {
+                    sep = q;
+                    break;
+                }
+            size_t n = (size_t)(q - p);
+            char tok[48];
+            snprintf(tok, sizeof tok, "%.*s", (int)(n < sizeof tok - 1 ? n : sizeof tok - 1), p);
+            int c = keyboard ? -1 : ctl_by_name(p, n);
+            int is_text = !strcmp(tok, "-") || !strcmp(tok, "?") || strstr(tok, "PRESS ") == tok;
+            float w;
+            if (c >= 0)
+                w = ctl_w(ctx, kind, c, font, sc, th);
+            else if (keyboard && !is_text)
+                w = cap_w(ctx, tok, font, sc, th);
+            else
+                w = (float)text_w(ctx, tok, font, sc);
+            if (pass) {
+                if (c >= 0)
+                    ctl_draw(ctx, kind, c, x, cy, font, sc, th);
+                else if (keyboard && !is_text)
+                    cap_draw(ctx, tok, x, cy, font, sc, th);
+                else
+                    put_text(ctx, tok, (int)x, y, font, sc);
+            }
+            x += w;
+            if (!sep)
+                break;
+            char s2[2] = { sep[1], 0 };   /* "/" or "+" with a little room around */
+            float sw = (float)text_w(ctx, s2, font, sc);
+            if (pass)
+                put_text(ctx, s2, (int)(x + sp), y, font, sc);
+            x += sw + 2 * sp;
+            p = sep + 3;
+        }
+        if (!pass)
+            total = x;
+    }
+}
+
+/* the hints of the port page shown now: CLEAR on CUSTOM MAPPING, DEFAULT where a line can go back to its default */
+static void page_hints(const char *label[4])
+{
+    label[HB_SOUTH] = "CONFIRM";
+    label[HB_EAST] = "BACK";
+    label[HB_WEST] = label[HB_NORTH] = NULL;
+    if (g_vp == VP_MAP) {
+        label[HB_SOUTH] = "SET MARKER";
+        return;
+    }
+    const mpage *pg = &g_pages[g_vp];
+    for (int i = 0; i < pg->n; i++)
+        switch (pg->l[i].kind) {
+        case L_BIND: label[HB_WEST] = "CLEAR"; /* fall through */
+        case L_OPT: case L_VOL: case L_CHEAT: case L_SHPARAM: case L_MODON: case L_MODOPT:
+            label[HB_NORTH] = "DEFAULT";
+            break;
+        default: break;
+        }
+}
+
 #define X_LABEL 290
 #define X_RIGHT 615
 #define Y_FIRST 205
@@ -1448,13 +1858,25 @@ static void name_entry_panel(X86Ctx *ctx, uint32_t f)
 #endif
 }
 
+static void menu_draw_page(X86Ctx *ctx, uint32_t f);
 void gta2_menu_draw(X86Ctx *ctx)
 {
     uint32_t f = fe();
-    if (f)
-        name_entry_panel(ctx, f);
-    if (!f || wr_rd16(f + FE_PAGE) != PORT_PAGE || g_last_page != PORT_PAGE)
+    if (!f)
         return;
+    name_entry_panel(ctx, f);
+    int port = wr_rd16(f + FE_PAGE) == PORT_PAGE && g_last_page == PORT_PAGE;
+    if (port)
+        menu_draw_page(ctx, f);
+    /* KEY HINTS in every menu (maintainer 2026-12-05): the game's own pages CONFIRM / BACK, ours also CLEAR / DEFAULT */
+    const char *label[4] = { "CONFIRM", "BACK", NULL, NULL };
+    if (port)
+        page_hints(label);
+    draw_hints(ctx, 556, 471, wr_rd16(f + FE_FONT), 0x2800u, label);   /* left of the Rockstar badge, its height */
+}
+
+static void menu_draw_page(X86Ctx *ctx, uint32_t f)
+{
     if (!g_strbuf)
         g_strbuf = wr_galloc(256);
     uint16_t font = wr_rd16(f + FE_FONT), hi = wr_rd16(FONT_HILITE);
@@ -1496,7 +1918,9 @@ void gta2_menu_draw(X86Ctx *ctx)
             continue;
         }
         put_text(ctx, line_label(l), xl, y, fo, SCALE);
-        if (v[0])
+        if (v[0] && l->kind == L_BIND)   /* the pad's own symbols (maintainer 2026-12-05) */
+            bind_value_draw(ctx, v, g_map_keyboard, (float)xr, y, fo, SCALE);
+        else if (v[0])
             put_text(ctx, v, xr - text_w(ctx, v, fo, SCALE), y, fo, SCALE);
     }
     if (g_top > 0)
@@ -1600,6 +2024,7 @@ void gta2_pause_tick(X86Ctx *ctx)
 #define EDGE(k) ((st[k] & 0x80) && !(prev[k] & 0x80))
     int esc = EDGE(0x01), enter = EDGE(0x1C), up = EDGE(0xC8), down = EDGE(0xD0), left = EDGE(0xCB),
         right = EDGE(0xCD), home = EDGE(0xC7);
+    g_clear_req = EDGE(0xD3) || EDGE(0x0E);   /* Delete / Backspace (pad Square): a CUSTOM MAPPING line on no button */
 #undef EDGE
     memcpy(prev, st, sizeof prev);
     int mapkey = gta2_map_key_pressed();   /* OPEN MAP: straight to the MAP page (maintainer 2026-12-03) */
@@ -1638,6 +2063,35 @@ void gta2_pause_tick(X86Ctx *ctx)
         g_cur = g_top = 0;
         return;
     }
+    /* OWN WAYPOINT (maintainer 2026-12-04): on the MAP page the arrows / stick / d-pad move a cursor (faster the longer
+     * they are held), A / Enter sets the marker there or removes it, B / Esc goes back */
+    static int was_map;
+    static uint32_t map_t;
+    static float map_hold;
+    if (g_vp == VP_MAP && !esc) {
+        uint32_t now = wr_time_ms();
+        if (!was_map) {
+            gta2_radar_cursor_reset();
+            map_t = now;
+            map_hold = 0;
+        }
+        was_map = 1;
+        float dt = (float)(now - map_t) / 1000.0f;
+        map_t = now;
+        if (dt > 0.1f)
+            dt = 0.1f;
+        float vx = (float)((st[0xCD] & 0x80) != 0) - (float)((st[0xCB] & 0x80) != 0);
+        float vy = (float)((st[0xD0] & 0x80) != 0) - (float)((st[0xC8] & 0x80) != 0);
+        map_hold = vx != 0 || vy != 0 ? map_hold + dt : 0;
+        float speed = 10.0f + 70.0f * fminf(map_hold / 1.5f, 1.0f);   /* blocks per second */
+        if (vx != 0 && vy != 0)
+            speed *= 0.7071f;
+        gta2_radar_cursor_move(vx * speed * dt, vy * speed * dt);
+        if (enter)
+            wr_wr32(FE_SOUND, gta2_radar_waypoint_toggle() ? SND_SELECT : SND_BACK);
+        return;
+    }
+    was_map = 0;
     menu_keys(ctx, 0, left, right, up, down, enter, esc, home);
 }
 
@@ -1830,10 +2284,19 @@ static int pause_line(X86Ctx *ctx, int k, uint32_t *type, uint32_t *frame)
 #define P_HI_SCALE   0x2000u   /* font 6 at half size = font 1's height */
 
 /* After the game drew its HUD (sub_004CA440, inside Begin/EndScene). */
+static void pause_draw_page(X86Ctx *ctx);
 void gta2_pause_draw(X86Ctx *ctx)
 {
     if (!g_pause_open || g_gta2_test_grab > 0)   /* TAKE TEST PICTURE: the game's picture without the menu */
         return;
+    pause_draw_page(ctx);
+    const char *label[4];   /* KEY HINTS (maintainer 2026-12-05) */
+    page_hints(label);
+    draw_hints(ctx, (float)g_gfx.w, (float)g_gfx.h, P_FONT, P_FONT_SCALE * 5 / 8, label);
+}
+
+static void pause_draw_page(X86Ctx *ctx)
+{
     if (!g_strbuf)
         g_strbuf = wr_galloc(256);
     int sw = (int)g_gfx.w, sh = (int)g_gfx.h;
@@ -1923,7 +2386,9 @@ void gta2_pause_draw(X86Ctx *ctx)
             continue;
         }
         put_text(ctx, line_label(l), x0, y, fo, sc);
-        if (v[0])
+        if (v[0] && l->kind == L_BIND)   /* the pad's own symbols (maintainer 2026-12-05) */
+            bind_value_draw(ctx, v, g_map_keyboard, (float)xr, y, fo, sc);
+        else if (v[0])
             put_text(ctx, v, xr - text_w(ctx, v, fo, sc), y, fo, sc);
     }
     if (g_top > 0)
