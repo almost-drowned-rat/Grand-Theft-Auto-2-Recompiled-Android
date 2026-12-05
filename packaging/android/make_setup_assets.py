@@ -13,7 +13,8 @@ Out:
   <out>/assets/setup/python.zip     the stdlib + site-packages (capstone + its libcapstone.so, pefile)
   <out>/assets/setup/tools.zip      setup_build.py, config/, winrecomp/tools (the lifter), lib/*.a, build.txt
   <out>/assets/setup/toolchain.zip  sysroot (+ API 30) and clang's resource dir
-  <out>/assets/setup/version.txt    one line: the kit's id (a new kit -> the game is built again)
+  <out>/assets/setup/version.txt    one line: the kit's id = what the game is built from (changed -> built again)
+  <out>/assets/setup/release.txt    the release name (information)
   <out>/libs/arm64-v8a/             the programs (lib*_exe.so) and libraries the APK carries - no game code
   <out>/assets/licenses/            the third-party licence texts
 """
@@ -134,14 +135,31 @@ def main(argv=None) -> int:
                 else:
                     z.write(p, sp + f)
 
-    # ---- the kit's id: the release name + the three zips' hashes
+    # ---- the kit's id: what the game is built FROM, not the release name (maintainer 2026-12-05: a new APK that only
+    # changes the app - touch controls, menus - starts at once, no rebuild). The port's and the runtime's sources (git
+    # trees + any uncommitted change), the build / link lines, the lifter's Python and the compiler (their zips'
+    # members and CRCs - zip dates left out), SDL3 the game links against. tools.zip itself is not hashed: the
+    # prebuilt libraries carry the commit in GTA2_GIT, which changes with every commit.
     h = hashlib.sha256()
-    for f in ("tools.zip", "toolchain.zip", "python.zip"):
-        with open(os.path.join(setup, f), "rb") as fh:
-            for block in iter(lambda: fh.read(1 << 20), b""):
-                h.update(block)
+
+    def git(repo, *args):
+        return subprocess.run(["git", "-C", repo] + list(args), capture_output=True, check=True).stdout
+
+    h.update(git(a.port, "rev-parse", "HEAD:src", "HEAD:config", "HEAD:tools", "HEAD:CMakeLists.txt"))
+    h.update(git(a.port, "diff", "HEAD", "--", "src", "config", "tools", "CMakeLists.txt"))
+    h.update(git(a.winrecomp, "rev-parse", "HEAD^{tree}"))
+    h.update(git(a.winrecomp, "diff", "HEAD"))
+    h.update(build_txt.encode())
+    for f in ("toolchain.zip", "python.zip"):
+        with zipfile.ZipFile(os.path.join(setup, f)) as zf:
+            for i in sorted(zf.infolist(), key=lambda i: i.filename):
+                h.update(("%s %08x %d\n" % (i.filename, i.CRC, i.file_size)).encode())
+    with open(a.sdl3, "rb") as fh:
+        h.update(hashlib.sha256(fh.read()).digest())
     with open(os.path.join(setup, "version.txt"), "w") as fh:
-        fh.write("%s %s\n" % (a.release, h.hexdigest()[:16]))
+        fh.write("build-%s\n" % h.hexdigest()[:16])
+    with open(os.path.join(setup, "release.txt"), "w") as fh:
+        fh.write("%s\n" % a.release)
 
     # ---- the APK's native programs and libraries (no game code)
     def put(src, name, do_strip=True):
