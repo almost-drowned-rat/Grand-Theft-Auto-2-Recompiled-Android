@@ -46,7 +46,7 @@ compiled **on your device** once, and then it plays - with a gamepad, a handheld
 |---|---|---|
 | 📱 | **Made for Android** | - always full screen and landscape<br>- ASPECT RATIO AUTO: the display's own shape, e.g. 20:9 or 19.5:9 (the default on Android)<br>- real widescreen: you see more of the city, nothing is stretched<br>- the menus stay 4:3<br>- render resolution and texture filtering of your choice |
 | 👆 | **Touch controls** | - touch buttons of your own layout<br>- button size and opacity<br>- a floating or a fixed left stick<br>- on Automatic they hide while a gamepad is used<br>- the device's own vibration |
-| 🎮 | **Gamepads** | - any gamepad, also a handheld's built-in controls (e.g. the Odin's)<br>- rumble on the pad you used last<br>- CLASSIC, MODERN (gas and brake on the triggers) or your own mapping<br>- button combinations such as LB + A<br>- three mapping profiles<br>- analogue steering, pedals and walking (by maverick-hunter) |
+| 🎮 | **Gamepads** | - any gamepad, also a handheld's built-in controls (e.g. the Odin's)<br>- rumble on the pad you used last<br>- MODERN 2 by default (gas on A, brake on X, fire on R2), MODERN (gas and brake on the triggers), CLASSIC or your own mapping<br>- button combinations such as LB + A<br>- three mapping profiles<br>- analogue steering, pedals and walking (by maverick-hunter) |
 | ⬅️ | **BACK menu** | - the system back gesture or button opens a side menu<br>- Controls: touch buttons, layout, size, opacity<br>- Saves: import / export<br>- Export log<br>- Soundtracks<br>- Shaders<br>- Graphics driver |
 | ⌨️ | **Player name** | - on the PLAYER line press A (or Enter)<br>- the on-screen keyboard opens<br>- the name shows above it<br>- Enter on the keyboard confirms it |
 | 🔦 | **Enhanced lighting** | - every light of the game per pixel, on by default<br>- headlight pools and brake lights<br>- sirens<br>- glowing neon signs and bloom<br>- fire and muzzle flash light<br>- burning cars with smoke, embers and heat haze<br>- shadows of pedestrians<br>- ORIGINAL keeps the game's own look |
@@ -54,6 +54,7 @@ compiled **on your device** once, and then it plays - with a gamepad, a handheld
 | 🗺️ | **Map and minimap** | - a radar drawn from the game's own map files<br>- round or square, size, zoom and place of your choice<br>- the game's own symbols for phones, tokens, weapons, power-ups and kill frenzies<br>- police cars as the HUD's wanted head<br>- navigation arrows on the minimap's rim<br>- the whole district in the pause menu, with a legend and the progress list<br>- OPEN MAP straight from play |
 | 🎞️ | **Smooth frames** | - 30 (original), 60 or 120 FPS<br>- the frames in between interpolated<br>- the game logic keeps its original 30 ticks a second<br>- V-Sync, FPS counter, frame time |
 | 🌙 | **Day / night, camera, saving** | - day, sunset, night and sunrise<br>- a full day in 24, 48 or 96 minutes, or every phase set yourself<br>- a steady manual camera without the automatic zoom<br>- one distance on foot and one in a car<br>- SAVE GAME from the pause menu, free<br>- crash-safe saves |
+| 🏠 | **Main menu and profiles** | - a main menu in the game's own look: PLAY, MULTIPLAYER, RECOMP OPTIONS<br>- a page per profile: areas, bonus stages, save games<br>- rename and delete a profile right in the LOAD GAME list<br>- cheats per profile<br>- an on-screen keyboard for typing with a controller<br>- multiplayer: coming soon |
 | 🧩 | **Mods** | - every folder in `mods/` is a mod<br>- graphics, maps, scripts, texts and sounds<br>- nothing in the game's own folder is changed<br>- switched on and off in RECOMP OPTIONS > MODS<br>- on Android only mods without code |
 | 📻 | **MIXTAPE** | - your own music as a radio station<br>- MP3, FLAC, Ogg Vorbis and WAV<br>- one album folder each under `media/`<br>- all albums or one, in order or shuffled |
 | 📺 | **Shaders** | - RetroArch slang shader presets through librashader<br>- the whole libretro collection as one `.zip`<br>- imported in BACK > Settings > Shaders |
@@ -85,9 +86,9 @@ built again from the app's own copy.
 
 ## Status
 
-**v0.8.0** - based on
-[Grand Theft Auto 2 Recompiled v1.2.1](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v1.2.1)
-(Windows / Linux). Download the APK from
+**v0.9.0** - based on
+[Grand Theft Auto 2 Recompiled v1.3.0](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v1.3.0)
+(Windows / Linux), plus the MODERN 2 layout and PUNCH on by default ahead of it. Download the APK from
 [Releases](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android/releases) and install it
 (Android 10+, arm64). It is signed with the project's own key - every later update installs over it and keeps your
 saves. The app counts its versions on its own; every release names the desktop version it is based on.
@@ -171,7 +172,9 @@ Click a topic to open it.
 <summary><b>Controls</b></summary>
 
 - **Controls:** any SDL3 gamepad with hot-plug and rumble (explosions), a classic and a modern pad layout plus your
-  own mapping. MODERN: gas and brake on the triggers, aiming with the right stick. CUSTOM: every function on foot and
+  own mapping. MODERN 2 (the default): MODERN on foot; in a car A gas, X brake / reverse, B handbrake, R2 fires, the
+  d-pad's up / down the radio. MODERN: gas and brake on the triggers, aiming with the right stick, LOOK AROUND on L3,
+  OPEN MAP on Select. CUSTOM: every function on foot and
   in a car mapped apart, walking and steering too, and each function on up to two buttons (press a second button
   and it is added; press again on a function with two and it is replaced) - e.g. walk with the d-pad and the stick;
   three mapping profiles beside the stock one. Keyboard only or keyboard + mouse, and a keyboard mapping of your own
@@ -180,7 +183,7 @@ Click a topic to open it.
   curve, smoothing), gas and brake on a stick or the triggers - the press sets the speed the car drives at (from each
   model's own top speed), the brake brakes as hard as you press - with their dead zone and full point, and walking
   with the stick (three presets, dead zone); all on by default. Turret aim with the right stick (fire truck, tank, ...)
-  always; in ENHANCEMENTS, off by default, PUNCH (with the weapon put away) and CAMERA PAN (Select + right stick)
+  always; in ENHANCEMENTS, on by default, PUNCH (with the weapon put away, X / Square) and CAMERA PAN (L3 + right stick)
 - **Button combinations** in CUSTOM MAPPING: hold one button and press another (e.g. LB + A), so every function fits
   on the controller; a button used first in a combination still does its own function - on a short tap, or held
   alone for a moment
