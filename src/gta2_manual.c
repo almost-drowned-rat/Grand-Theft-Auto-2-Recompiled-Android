@@ -988,6 +988,41 @@ void sub_00435C20(RECOMP_PARAMS)
     sub_00435C20_gen(ctx, base);
 }
 
+/* ---- a car's gun without a gunner and without a turret (thiscall car, (type id), ret 4) ---------------------------
+ * sub_00490130 aims a shot fired by a car. With nobody at the wheel ([car+0x7C] 0) it takes the turret's angle: the
+ * component 0x72 from the car's list (sub_004BE980), else 0xF8 - and the second lookup (0x00490366) is used without a
+ * test: [[node]] is read as the angle (u16). Issue #15 (v1.3.2, 2026-12-06): a car with neither, the player had just got
+ * in -> guest 0 read. In that case the node is a cell pointing to the car's own sprite, so the shot leaves along the
+ * car's heading ([[car+0x50]+0], the same Ang16) - or angle 0 when the car has no sprite. Logged a few times. */
+extern void sub_004BE980_gen(RECOMP_PARAMS);
+void sub_004BE980(RECOMP_PARAMS)
+{
+    uint32_t car = ctx->r_ecx, ret = wr_rd32(ctx->r_esp), id = wr_rd32(ctx->r_esp + 4);
+    sub_004BE980_gen(ctx, base);
+    if (ctx->r_eax || ret != 0x00490366u)
+        return;
+    static uint32_t cell, blank;
+    static int logged;
+    if (!cell) {
+        cell = wr_galloc(0x10);
+        blank = wr_galloc(0x40);   /* a sprite with angle 0 */
+        for (uint32_t i = 0; blank && i < 0x40; i += 4)
+            wr_wr32(blank + i, 0);
+    }
+    if (!cell || !blank)
+        return;
+    uint32_t spr = car && wr_mem_valid(car, 0x54) ? wr_rd32(car + 0x50) : 0;
+    if (!spr || !wr_mem_valid(spr, 2))
+        spr = blank;
+    wr_wr32(cell, spr);
+    if (logged < 5) {
+        logged++;
+        wr_log("car gun: car %08X has no gunner and no turret (id 0x%X) - %s (issue #15)", car, id,
+               spr == blank ? "angle 0" : "the car's heading");
+    }
+    ctx->r_eax = cell;
+}
+
 /* ---- the pause menu over the HUD ---------------------------------------------------------- */
 extern void sub_004CA440_gen(RECOMP_PARAMS);
 void sub_004CA440(RECOMP_PARAMS)   /* draws the HUD each frame (thiscall HUD) */
@@ -1035,7 +1070,54 @@ static void arrows_draw_again(RECOMP_PARAMS, uint32_t mgr, uint32_t ret)
     sub_004C84C0_gen(ctx, base);
 }
 
-/* the arrows moved to the minimap's rim (maintainer 2026-12-03): a thin dark outline - their shape in black, shifted by
+/* one draw of the arrows (first: the game's own call, its return address still on the stack). GANG ARROWS (issue #24)
+ * below 100 %: the gang arrows drawn on their own after the others, their alpha x s (gbh_alpha_scale) - only drawing,
+ * the visible flags (+0x2D) are put back. */
+static void arrows_call(RECOMP_PARAMS, uint32_t mgr, uint32_t ret, int first, float s)
+{
+    uint32_t gta2_radar_arrows_gang(uint32_t mgr);
+    void gbh_alpha_scale(float s);
+    uint32_t g = s < 1.0f ? gta2_radar_arrows_gang(mgr) : 0;
+    if (!g) {
+        if (first)
+            sub_004C84C0_gen(ctx, base);
+        else
+            arrows_draw_again(ctx, base, mgr, ret);
+        return;
+    }
+    uint32_t other = 0;
+    for (int i = 0; i < 17; i++) {
+        uint32_t a = mgr + (uint32_t)i * 0x7Cu;
+        if (wr_rd8(a + 0x2D) && !(g & (1u << i)))
+            other |= 1u << i;
+        if (g & (1u << i))
+            wr_wr8(a + 0x2D, 0);
+    }
+    if (first)
+        sub_004C84C0_gen(ctx, base);   /* the others */
+    else
+        arrows_draw_again(ctx, base, mgr, ret);
+    for (int i = 0; i < 17; i++) {
+        uint32_t a = mgr + (uint32_t)i * 0x7Cu;
+        wr_wr8(a + 0x2D, (g & (1u << i)) ? 1 : (other & (1u << i)) ? 0 : wr_rd8(a + 0x2D));
+    }
+    gbh_alpha_scale(s);
+    arrows_draw_again(ctx, base, mgr, ret);   /* the gang arrows */
+    gbh_alpha_scale(1.0f);
+    for (int i = 0; i < 17; i++)
+        if (other & (1u << i))
+            wr_wr8(mgr + (uint32_t)i * 0x7Cu + 0x2D, 1);
+}
+
+static float gang_arrow_alpha(void)
+{
+    /* TRANSPARENCY in 5 % steps (choice c = c x 5 %); 100 % = the old 60 % (maintainer 2026-12-06: from there on they
+     * are hardly seen - the game's arrow is see-through already), so the scale runs 0 .. 0.6 */
+    int c = opt_get(OPT_GANG_ARROW_ALPHA);
+    return c > 0 && c <= 20 ? 1.0f - 0.03f * (float)c : 1.0f;
+}
+
+/* the arrows - on the minimap's rim, and since 2026-12-06 at the player and the screen's edge alike (maintainer) - (2026-12-03): a thin dark outline - their shape in black, shifted by
  * 1 pixel four ways - then the arrows three times over it (their colours back over the dark, the see-through grey one
  * stronger). first: the game's own call (its return address still on the stack) is the first of them. */
 static void arrows_rim_draws(RECOMP_PARAMS, uint32_t mgr, uint32_t ret, int first)
@@ -1043,6 +1125,9 @@ static void arrows_rim_draws(RECOMP_PARAMS, uint32_t mgr, uint32_t ret, int firs
     static const float off[4][2] = { { -1.0f, 0 }, { 1.0f, 0 }, { 0, -1.0f }, { 0, 1.0f } };
     void gbh_force_colour(uint32_t rgba);
     void gta2_radar_arrows_shift(uint32_t mgr, float dx, float dy);
+    /* GANG ARROWS TRANSPARENCY: the rim arrow is stacked draws - the outline 4 shifted copies, the arrow 3 times - so
+     * each draw gets the alpha that, stacked, comes to about s (1 - (1 - a)^n = s) */
+    float s = gang_arrow_alpha(), s3 = 1.0f - powf(1.0f - s, 1.0f / 3.0f), s4 = 1.0f - powf(1.0f - s, 0.25f);
     for (int k = 0; k < 7; k++) {
         if (k < 4) {
             gta2_radar_arrows_shift(mgr, off[k][0], off[k][1]);
@@ -1051,38 +1136,37 @@ static void arrows_rim_draws(RECOMP_PARAMS, uint32_t mgr, uint32_t ret, int firs
             gta2_radar_arrows_shift(mgr, 0, 0);
             gbh_force_colour(0);
         }
-        if (k == 0 && first)
-            sub_004C84C0_gen(ctx, base);
-        else
-            arrows_draw_again(ctx, base, mgr, ret);
+        arrows_call(ctx, base, mgr, ret, k == 0 && first, k < 4 ? s4 : s3);
     }
 }
 
 void sub_004C84C0(RECOMP_PARAMS)
 {
     uint32_t mgr = ctx->r_ecx;
-    uint32_t hidden = gta2_radar_arrows_hide(mgr);   /* bit i: arrow i hidden for this draw */
     int gta2_radar_arrows_on_rim(void);
     uint32_t gta2_radar_arrows_rim(uint32_t mgr);
-    if (hidden == 0xFFFFFFFFu) {
-        ctx->r_esp += 4;   /* ret: no arrows */
-        return;
-    }
     uint32_t ret = MEM32(ctx->r_esp);
-    if (gta2_radar_arrows_on_rim()) {   /* ON MINIMAP */
+    int first = 1;   /* the game's own call (its return address on the stack) not used yet */
+    /* at the player: the arrows NAVIGATION ARROWS / LEVEL EXIT ARROW want there (bit i: arrow i hidden for this draw) */
+    uint32_t hidden = gta2_radar_arrows_hide(mgr);
+    if (hidden != 0xFFFFFFFFu) {   /* drawn like the rim arrows (outline + three times), the same transparency */
+        gta2_radar_arrows_push(ctx, mgr);   /* ARROW DISTANCE (issue #24) */
+        gta2_radar_arrows_hold(mgr);
         arrows_rim_draws(ctx, base, mgr, ret, 1);
         gta2_radar_arrows_restore(mgr, hidden);
-        return;
+        first = 0;
     }
-    sub_004C84C0_gen(ctx, base);   /* at the player */
-    gta2_radar_arrows_restore(mgr, hidden);
-    /* BOTH: then on the minimap's rim too */
+    /* then on the minimap's rim: the ones wanted there */
     uint32_t h2 = gta2_radar_arrows_rim(mgr);
-    if (h2 == 0xFFFFFFFFu)
-        return;
-    if (gta2_radar_arrows_on_rim())
-        arrows_rim_draws(ctx, base, mgr, ret, 0);
-    gta2_radar_arrows_restore(mgr, h2);
+    if (h2 != 0xFFFFFFFFu) {
+        if (gta2_radar_arrows_on_rim()) {
+            arrows_rim_draws(ctx, base, mgr, ret, first);
+            first = 0;
+        }
+        gta2_radar_arrows_restore(mgr, h2);
+    }
+    if (first)
+        ctx->r_esp += 4;   /* ret: no arrows drawn */
 }
 
 void sub_004C9FA0(RECOMP_PARAMS)   /* the game's PAUSED panel (thiscall, plain ret) */

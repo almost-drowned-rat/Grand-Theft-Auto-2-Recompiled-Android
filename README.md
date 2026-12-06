@@ -86,9 +86,9 @@ built again from the app's own copy - only when the game's code changed (an upda
 
 ## Status
 
-**v0.9.0** - based on
-[Grand Theft Auto 2 Recompiled v1.3.1](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v1.3.1)
-(Windows / Linux), plus the controller layout labels of the next desktop release. Download the APK from
+**v0.9.2** - based on
+[Grand Theft Auto 2 Recompiled v1.3.3](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v1.3.3)
+(Windows / Linux). Download the APK from
 [Releases](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android/releases) and install it
 (Android 10+, arm64). It is signed with the project's own key - every later update installs over it and keeps your
 saves. The app counts its versions on its own; every release names the desktop version it is based on.
@@ -144,8 +144,12 @@ Click a topic to open it.
   (score, each gang's jobs, missions, kill frenzies, tokens collected) - also straight from play with the OPEN MAP
   button of your choice (CUSTOM MAPPING > GAME). The pause menu carries the game's red PAUSED badge; its background
   is clear (default) or dark. The game's own navigation arrows
-  sit on the minimap's rim (default), at the player as in the original, near the target only, both, or off; the
-  first district's arrows to the gang phones can be switched off on their own (TUTORIAL ARROWS)
+  sit on the minimap's rim (default), at the player as in the original, near the target only, both, or off;
+  ARROW DISTANCE pushes the arrows at the player out, up to the edge of the screen; all drawn alike; the
+  first district's arrows to the gang phones can be switched off on their own (TUTORIAL ARROWS), the flashing
+  arrow to the level's exit has its own place, whatever the other arrows do (LEVEL EXIT ARROW: at the player, on
+  the minimap, both or off), and the gang arrows
+  and the gang phones on the minimap can be drawn more see-through (GANG ARROWS / GANG PHONES TRANSPARENCY: 0 % .. 100 % in 5 % steps)
 
 </details>
 

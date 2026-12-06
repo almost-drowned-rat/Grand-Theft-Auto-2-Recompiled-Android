@@ -25,6 +25,8 @@ int gta2_radar_legend_count(void);
 /* NAVIGATION ARROWS: before the game draws its arrows (mgr = HUD+0x1F18). Returns 0xFFFFFFFF = draw none,
  * else a mask of arrows made invisible for this one draw; restore puts their visible byte back. */
 uint32_t gta2_radar_arrows_hide(uint32_t mgr);
+void     gta2_radar_arrows_push(X86Ctx *ctx, uint32_t mgr);   /* ARROW DISTANCE (issue #24) */
+void     gta2_radar_arrows_hold(uint32_t mgr);   /* the arrows at the player, for the same outlined draw */   /* NAVIGATION ARROWS SCREEN EDGE (issue #24) */
 /* AUTOSAVE (gta2_saveany.c): 1 when a gang phone object is within r blocks of (x, y) */
 int      gta2_radar_phone_near(float x, float y, float r);
 void     gta2_radar_arrows_restore(uint32_t mgr, uint32_t hidden);

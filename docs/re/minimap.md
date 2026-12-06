@@ -170,6 +170,23 @@ A dead target is cleared (type 0) [V 0x004C7DD9].
   first phone are gang arrows (+0x28 set) with the script colour 4 and a type-5 target (logged at a new
   game: arrows 0-2, one per gang, visible; the real gang phone arrows 3-11 colour 1-3, hidden). OFF hides
   exactly those, at the player and on the minimap.
+* **One look for all places** (maintainer 2026-12-06): at the player, on the rim and at the screen's edge the arrows
+  are drawn alike - outline (4 shifted copies, 30 % black) + the arrow three times - with the same GANG ARROWS
+  TRANSPARENCY; the arrows at the player are "held" (`gta2_radar_arrows_hold`) so the shifts and restore apply.
+* **ARROW DISTANCE** `arrow_distance` (issue #24; replaced a first SCREEN EDGE / AROUND PLAYER pair the same day):
+  0 .. 100 % in 5 % steps; the arrows drawn at the player are pushed out along their own direction, 100 % = the
+  screen's edge (inset by half an arrow + 3). The player's screen place comes from the game's own projection
+  `sub_004B90E0` (thiscall render camera `[0x5E3CC4]`, (x, y, z Q14, int *sx, int *sy), ret 20) - the arrows'
+  units, raw game pixels (480 lines) in Q14. (The first try used the renderer's screen <-> map fit, whose units
+  are not the arrows': the arrows jumped corners.) Outside the minimap no dot then. NEAR TARGET: the far arrows go to the minimap's rim as the game's arrows
+  (same colours, outline and transparency; they were light dots before, maintainer 2026-12-06).
+* **LEVEL EXIT ARROW** `exit_arrow` (issue #24): AT PLAYER / **ON MINIMAP** (default) / BOTH / OFF, on its own -
+  NAVIGATION ARROWS no longer moves it. The exit arrow = a script arrow (+0x28 == 0) whose target lies within 8
+  blocks of a church trigger (command 0x1B6). The arrow draw runs a pass at the player and a pass on the rim, each
+  with the arrows wanted there (`arrow_wanted`); in the map the exit has its own circle (blip keep_on_edge 3).
+* **GANG ARROWS TRANSPARENCY** `gang_arrow_alpha` (issue #24): shown OFF / 5 .. 100 % in 5 % steps, stored as the strength 100 .. 0; the arrows use 0.6 x the shown value (100 % = alpha x 0.4: past that they were hardly seen, maintainer 2026-12-06). **GANG PHONES TRANSPARENCY** `gang_map_alpha`: the same for the phones and the gang arrow marks drawn in the minimap (blip colour alpha). Below 100 % the arrow draw runs twice:
+  first without the gang arrows, then only them with `gbh_alpha_scale` (vertex alpha x s); on the rim each draw gets 1 - (1 - s)^(1/n): the outline n = 4 (shifted copies), the arrow n = 3.
+  stacked draws use 1 - (1 - s)^(1/3) each.
 
 ### 2.3 Drawing and suppression [V]
 

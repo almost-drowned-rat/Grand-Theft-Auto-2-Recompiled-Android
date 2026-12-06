@@ -12,6 +12,8 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <stdio.h>
+#include <SDL3/SDL.h>
 
 #define GAME_PTR 0x005EB4FCu
 
@@ -86,6 +88,21 @@ static float left_push(float *sx, float *sy)
     int dx, dy;
     float lx, ly, a, b;
     *sx = *sy = 0;
+    static int tst = -1;   /* GTA2_TEST_STICK="<from ms>,<to ms>,x,y" (dev, jump tests): the left stick in that window */
+    static float tx, ty;
+    static unsigned t0, t1;
+    if (tst < 0) {
+        const char *e = getenv("GTA2_TEST_STICK");
+        tst = e && sscanf(e, "%u,%u,%f,%f", &t0, &t1, &tx, &ty) == 4;
+    }
+    if (tst) {
+        uint32_t now = SDL_GetTicks();
+        if (now >= t0 && now < t1) {
+            *sx = tx;
+            *sy = ty;
+            return sqrtf(tx * tx + ty * ty);
+        }
+    }
     if (gta2_walk_vector(sx, sy))   /* CUSTOM: WALK UP / DOWN / LEFT / RIGHT, whatever they are on (2026-12-03) */
         ;
     else if (wr_pad_stick(sx, sy), sqrtf(*sx * *sx + *sy * *sy) < 0.3f && wr_pad_dpad(&dx, &dy)) {   /* MODERN's d-pad walks (as before) */
@@ -367,7 +384,11 @@ static void bar_paint(float shown, float s, int locked)
  * speed with it; a walk command above 1.0 is capped by the game). */
 float gta2_sprint_factor(uint32_t obj)
 {
-    float f = (g_sprint_left > 0 ? SPRINT_FACTOR : 1.0f) * g_feel_scale;
+    /* In a jump (the physics object's state 15, set by the game's jump start sub_00493710) the ANALOGUE walk speed
+     * is not applied: the game jumps at its full speed as with CLASSIC. Scaled, a half-pushed stick (the touch stick,
+     * mostly) made the jump half as long and the player fell short of platforms and crates (Android #9, #10). */
+    int air = obj && wr_mem_valid(obj, 0x14) && wr_rd32(obj + 0x10) == 15;
+    float f = (g_sprint_left > 0 ? SPRINT_FACTOR : 1.0f) * (air ? 1.0f : g_feel_scale);
     if (f == 1.0f)
         return 1.0f;
     uint32_t ped = gta2_player_ped();
@@ -431,7 +452,8 @@ void gta2_modern_on_foot(uint32_t player, uint32_t ped)
         tl = getenv("GTA2_TWIN_LOG") != NULL;
     if (tl && player && ped && wr_mem_valid(ped, 0x280)) {
         uint32_t obj = wr_rd32(ped + 0x168);
-        wr_log("foot: turn %d walk %d heading %u twin %d scale %.2f sprint %d state %u/%u surf %u pos %.3f,%.3f,%.3f",
+        wr_log("foot: ost %u spd %d turn %d walk %d heading %u twin %d scale %.2f sprint %d state %u/%u surf %u pos %.3f,%.3f,%.3f",
+               obj && wr_mem_valid(obj, 0x90) ? wr_rd32(obj + 0x10) : 0, obj && wr_mem_valid(obj, 0x90) ? (int32_t)wr_rd32(obj + 0x38) : 0,
                (int16_t)wr_rd16(player + 8), (int32_t)wr_rd32(player + 0xC),
                obj && wr_mem_valid(obj + 0x40, 2) ? wr_rd16(obj + 0x40) % 1440 : 0, g_twin_obj ? g_twin_angle : -1,
                (double)g_feel_scale, g_sprint_left, wr_rd32(ped + 0x278), wr_rd32(ped + 0x27C), wr_rd32(ped + 0x254),

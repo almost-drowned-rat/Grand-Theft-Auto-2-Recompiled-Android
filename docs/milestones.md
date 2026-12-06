@@ -240,6 +240,16 @@ Ideas from reG2 issue #85 (another project: ideas only, none of its code).
 - [ ] Linux AppImage (Win2000 launcher), Windows zip, Android APK
 - [ ] Release notes per version, link to the Android version
 
+## v1.3.3 (maintainer 2026-12-06)
+- [x] Issue #15: a car's shot with nobody at the wheel and no turret no longer crashes (sub_004BE980 at 0x00490366)
+- [x] Issue #24: LEVEL EXIT ARROW on its own (AT PLAYER / ON MINIMAP / BOTH / OFF) and GANG ARROWS TRANSPARENCY (0 .. 100 % in 5 % steps) on the
+      MINIMAP page; ARROW DISTANCE (0 % = the game's own, 100 % = the screen's edge); no dots on the
+      minimap's rim - NEAR TARGET puts the far arrows there as arrows;
+      GANG PHONES TRANSPARENCY the same for the gang phones and marks in the minimap
+- [x] Android #9 / #10: MODERN with a half-pushed stick jumped only as far as it walked (the ANALOGUE speed scaled the
+      jump) - the player fell short of platforms and crates. A jump now has the game's full speed as with CLASSIC
+      (headless test GTA2_TEST_STICK: half stick 0.6 -> 1.3 blocks, the same as CLASSIC)
+
 ## v1.2.1 (maintainer 2026-12-05)
 - [x] Own waypoint on the MAP page (see above)
 - [x] From the Android port: ASPECT RATIO AUTO (the display's own shape; default on Android), name entry - Return

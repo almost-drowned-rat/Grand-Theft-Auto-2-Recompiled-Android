@@ -97,6 +97,10 @@ enum {
     OPT_RADIO_STYLE,       /* KNOB / LIST: how the RADIO picks (maintainer 2026-12-05) */
     OPT_ZOOM_SPEED,        /* 0.25X .. 5.0X: how fast the camera zooms in and out (maintainer 2026-12-05) */
     OPT_IZOOM, OPT_IZOOM_CAR, /* INSTANT ZOOM's factor on foot / in a car, 0.6X .. 2.0X (maintainer 2026-12-05) */
+    OPT_ARROW_DIST,        /* 0 .. 100 %: the arrows at the player pushed out, 100 % = the screen's edge (issue #24) */
+    OPT_EXIT_ARROW,        /* AT PLAYER / ON MINIMAP / BOTH / OFF: the arrow to the level's exit, on its own (issue #24) */
+    OPT_GANG_ARROW_ALPHA,  /* 100% .. 25%: how solid the gang arrows are drawn (issue #24) */
+    OPT_GANG_MAP_ALPHA,    /* 100% .. 25%: the same for the gang phones and gang arrow marks in the minimap (issue #24) */
     OPT_COUNT
 };
 

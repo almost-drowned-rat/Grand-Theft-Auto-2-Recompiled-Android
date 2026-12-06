@@ -1082,6 +1082,17 @@ static int map_to_screen(float wx, float wy, float wz, gvert *o)
     return 1;
 }
 
+/* map -> screen pixels with this frame's fit (gta2_radar.c: NAVIGATION ARROWS SCREEN EDGE); 0 = no fit */
+int gbh_map_to_screen(float x, float y, float z, float *sx, float *sy)
+{
+    gvert o;
+    if (g_fit_frame != g_gfx.frames || !fit_solve() || !map_to_screen(x, y, z, &o))
+        return 0;
+    *sx = o.x;
+    *sy = o.y;
+    return 1;
+}
+
 /* the ground tile just drawn: its screen = map transform (top-down: x and y each linear), for the decals on it */
 static struct { int on; float kx, ox, ky, oy, w; } g_tile;
 static uint32_t g_blood_rgba;   /* the blood pool sprite's main colour (RGBA bytes), 0 = not drawn yet */
@@ -1138,6 +1149,9 @@ static wr_vk_texture *skid_tex(int stage)
  * navigation arrows on the minimap */
 static uint32_t g_force_rgba;
 void gbh_force_colour(uint32_t rgba) { g_force_rgba = rgba; }
+/* the game's next draws this much as solid (1 = as the game draws them): gta2_manual.c, GANG ARROWS (issue #24) */
+static float g_alpha_scale = 1.0f;
+void gbh_alpha_scale(float s) { g_alpha_scale = s < 0.0f ? 0.0f : s > 1.0f ? 1.0f : s; }
 
 /* colour c (RGBA bytes) x blood colour b per channel; with_alpha: the alpha x b's alpha too */
 static uint32_t tint_rgb(uint32_t c, uint32_t b, int with_alpha)
@@ -2134,6 +2148,11 @@ static void draw_core(uint32_t flags, uint32_t texva, uint32_t verts, uint32_t s
         for (uint32_t i = 0; i < nv; i++) {
             gv[i].rgba = g_force_rgba;
             gv[i].base = 0;
+        }
+    if (g_alpha_scale < 1.0f)   /* gbh_alpha_scale: the vertices' alpha (the top byte) scaled */
+        for (uint32_t i = 0; i < nv; i++) {
+            uint32_t al = (uint32_t)lroundf((float)(gv[i].rgba >> 24) * g_alpha_scale);
+            gv[i].rgba = (gv[i].rgba & 0x00FFFFFFu) | (al << 24);
         }
     emit(set, blend, gv, nv);
     /* (maintainer 2026-12-02: burning people's fire looked dull and flat - glow like the flame thrower) the game's
