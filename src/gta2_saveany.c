@@ -182,6 +182,8 @@ void gta2_saveany_slot_info(int s, char *out, size_t cap)
 /* ---- falling: the height must stand still for a while before the pause opened ---------------------------- */
 static uint32_t g_zlast;
 static int g_zstable;
+static int g_air_ticks;          /* rescue_check: ticks in a row with no ground under the player (Android #10) */
+static uint32_t g_air_ped;
 
 /* ---- SURFACE WATCH + debug sink (GTA 2 issue #16; maintainer 2026-12-01) -----------------------------------------
  * The ground type under the player, ped+0x254 (0 air, 1 road, 2 pavement, 3 field, 4 water ...): in the reporter's log
@@ -342,6 +344,7 @@ static int rescue_check(X86Ctx *ctx, uint32_t ped, uint32_t spr)
     uint32_t surf = wr_rd32(ped + 0x254);
     int32_t x = (int32_t)wr_rd32(spr + 0x14), y = (int32_t)wr_rd32(spr + 0x18), z = (int32_t)wr_rd32(spr + 0x1C);
     if (surf != 0) {
+        g_air_ticks = 0;
         /* real ground (not water), height still - by the ped's own height too: right after a debug sink / LEVEL the
          * sprite is already down while ped+0x1B4 and the surface still say the old spot (12-01: a rescue loop put the
          * player back on air every second) */
@@ -410,7 +413,21 @@ static int rescue_check(X86Ctx *ctx, uint32_t ped, uint32_t spr)
         return 0;
     if (SDL_GetTicks() < g_rescue_quiet_ms)
         return 0;
-    if (!(z < 0 || g_zstable >= 60))
+    /* Android #10 (2026-12-06, the reporter's save at ste 239,220): a jump over a gap was taken for a player stuck in
+     * the air and put down on the ground below - a GTA 2 jump keeps its height, so the height counter, running since
+     * the player stood at the edge, was already full the moment the surface went 0. Now: never in a jump (the physics
+     * object's state 15, set by the game's jump start sub_00493710), and the 60 ticks count only while there is no
+     * ground under him. */
+    uint32_t obj = wr_rd32(ped + 0x168);
+    if (ped != g_air_ped)
+        g_air_ped = ped, g_air_ticks = 0;
+    if (obj && wr_mem_valid(obj, 0x14) && wr_rd32(obj + 0x10) == 15) {
+        g_air_ticks = 0;
+        return 0;   /* jumping */
+    }
+    if (g_air_ticks < 1000)
+        g_air_ticks++;
+    if (!(z < 0 || (g_zstable >= 60 && g_air_ticks >= 60)))
         return 0;   /* a normal fall or jump */
     /* maintainer 2026-12-05: FIRST the nearest ground by the map, beside the fall; the safe spot (last 1 s standstill
      * or the last LOAD GAME spot) only when there is none within 3 blocks, or when the player fell again within 10 s

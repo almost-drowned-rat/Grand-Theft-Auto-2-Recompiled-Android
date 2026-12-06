@@ -51,6 +51,9 @@ static const char *watch_read(const char *rel)
     return g_prev_read_map ? g_prev_read_map(rel) : NULL;
 }
 
+/* WEATHER: the level now loaded, as the game named its files (guest-relative; "" = none yet) */
+const char *gta2_radar_level_sty(void) { return g_sty; }
+
 void gta2_radar_init(void)
 {
     if (g_wr_read_map == watch_read)
@@ -290,6 +293,8 @@ static int car_wrecked(uint32_t c)
     return (int16_t)wr_rd16(c + 0x74) >= 0x7D00 || st == 5 || st == 6;
 }
 
+/* keep_on_edge: 0 only in the map; 1 on the rim when outside (not on the minimap: its arrow shows); 2 only on the rim;
+ * 3 only in the map (the level exit); 4 always, on the rim when outside (the own waypoint) */
 typedef struct { float x, y, z; int shape; uint32_t colour; int keep_on_edge; float size; int frame; } blip;
 #define MAX_BLIPS 512
 static blip g_blips[MAX_BLIPS];
@@ -349,7 +354,9 @@ static void waypoint_blip(float pz)
     }
     /* a blinking cross as the map's cursor (maintainer 2026-12-05), mint and a darker mint, so it is not the cursor */
     uint32_t c = (wr_time_ms() / 400u) % 2u ? C_WAYPOINT : C_WAYPOINT_DIM;
-    add_blip(g_wp_x, g_wp_y, pz, SH_CROSS, c, 3, 1.6f);   /* the church's cross (maintainer 2026-12-05), mint */   /* 3: always shown, on the rim when outside */
+    /* 4: always shown, on the rim when outside (3 was that once; since issue #24 3 = the level exit's "only in the map",
+     * and the waypoint vanished from the minimap whenever it lay outside it - Android #10, 2026-12-06) */
+    add_blip(g_wp_x, g_wp_y, pz, SH_CROSS, c, 4, 1.6f);   /* the church's cross (maintainer 2026-12-05), mint */
 }
 
 /* the MAP page opens: the cursor on the waypoint, else on the player */

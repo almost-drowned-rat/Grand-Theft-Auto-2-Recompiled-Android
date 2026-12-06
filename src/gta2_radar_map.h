@@ -14,4 +14,7 @@ uint32_t *gta2_radar_build_picture(const char *gmp_host, const char *sty_host, i
  * square of an atlas 8 cells wide, (n + 7) / 8 rows; malloc'd RGBA (R low, 0 = see-through), or NULL. */
 uint32_t *gta2_radar_build_sprites(const char *sty_host, const int *frames, int n, int cell);
 
+/* WEATHER: a sprite of the .sty in its own size and colours (group 0 car .. 5 font, frame in the group); malloc'd RGBA */
+uint32_t *gta2_radar_sprite_rgba(const char *sty_host, int group, int frame, int *w, int *h);
+
 #endif

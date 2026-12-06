@@ -80,7 +80,7 @@ enum { VP_ROOT, VP_SOUND, VP_DISPLAY, VP_PERF, VP_LANG, VP_CONTROLS, VP_CHEATS, 
        VP_QUITPROG, VP_MAPPING, VP_GAMEPLAY, VP_SHADERS, VP_SHBROWSE, VP_SHPARAMS, VP_OVERVIEW, VP_PADVIEW, VP_SOUNDTRACK,
        VP_MINIMAP, VP_MAP, VP_ANALOGUE, VP_SPRINTBAR, VP_DAYNIGHT, VP_NEWS, VP_GORE, VP_CAMERA, VP_RADIO,
        VP_MODS, VP_MOD, VP_MODRESTART, VP_SAVESLOTS, VP_OVERWRITE, VP_LOADSLOTS, VP_MP, VP_MPLOBBY,
-       VP_PROFILES, VP_PROFILE, VP_NEWGAME, VP_RENAME, VP_DELPROF, VP_PLAY, VP_COUNT };
+       VP_PROFILES, VP_PROFILE, VP_NEWGAME, VP_RENAME, VP_DELPROF, VP_PLAY, VP_WEATHER, VP_COUNT };
 enum { L_PAGE, L_OPT, L_VOL, L_CHEAT, L_LANG, L_ACTION, L_BACK, L_DEVICE, L_BIND, L_SHON, L_SHPRESET, L_SHITEM, L_SHRES, L_SHPARAMS, L_SHPARAM, L_OVR, L_PADVIEW, L_MTSRC, L_MTMODE, L_PROFILE, L_SUBPAGE /* a page entered from a line of its own: drawn at the right edge with a ">" */,
        L_HEAD /* a heading or an empty line: not chosen, the cursor passes over it */,
        L_SAVE /* SAVE GAME (issue #6): its value is why not, if a save is refused now */,
@@ -213,9 +213,15 @@ static const gta2_shader_item *g_browse_items;
  * the game started with opens the pop-up RESTART? (RESTART NOW / RESTART LATER) - every time */
 /* 2026-11-28 (maintainer): the lines with a page of their own first (after SPRINT), the other choices, then the ON / OFF
  * switches - "first the complicated options, then the on / off switches" */
+/* ENHANCEMENTS > WEATHER (maintainer 2026-12-06): made of the game's own pictures; WEATHER ON / OFF, the MODE, the FOG's strength, then BY TIME OF DAY's
+ * choice per phase; rain, snow, thunderstorm later */
+static const mline l_weather[] = { { NULL, L_OPT, OPT_WEATHER }, { NULL, L_OPT, OPT_WEATHER_MODE }, { NULL, L_OPT, OPT_WEATHER_FOG },
+                                   { NULL, L_OPT, OPT_WEATHER_DAY }, { NULL, L_OPT, OPT_WEATHER_SUNSET },
+                                   { NULL, L_OPT, OPT_WEATHER_NIGHT }, { NULL, L_OPT, OPT_WEATHER_SUNRISE } };
 static const mline l_gameplay[] = { { "LANGUAGE", L_LANG, 0 }, { "MINIMAP", L_PAGE, VP_MINIMAP },
                                     { "SPRINT", L_PAGE, VP_SPRINTBAR },
                                     { "DAY / NIGHT", L_PAGE, VP_DAYNIGHT },
+                                    { "WEATHER", L_PAGE, VP_WEATHER },
                                     { "ANALOGUE", L_PAGE, VP_ANALOGUE },   /* PR #7: steering, pedals, walking */
                                     { "CAMERA", L_PAGE, VP_CAMERA },
                                     { "GORE", L_PAGE, VP_GORE },
@@ -225,6 +231,7 @@ static const mline l_gameplay[] = { { "LANGUAGE", L_LANG, 0 }, { "MINIMAP", L_PA
                                     { NULL, L_OPT, OPT_SAVE_ANYWHERE },   /* SAVE GAME / LOAD GAME (issue #6) */
                                     { NULL, L_OPT, OPT_AUTOSAVE },        /* an autosave when a job starts */
                                     { NULL, L_OPT, OPT_PUNCH },           /* PR #7: X on foot, CUSTOM MAPPING */
+                                    { NULL, L_OPT, OPT_JUMP_ASSIST },     /* a jump a little further (Android #10) */
                                     };
 /* ENHANCEMENTS > CAMERA (maintainer 2026-12-03): MANUAL CAMERA (+ the fixed camera, issue #6), its distances on foot and
  * in a car (issues #17, #18; the camera buttons step the one of the moment), CAMERA PAN (PR #7: SPECIAL 2 + right stick) */
@@ -340,6 +347,7 @@ static mpage g_pages[VP_COUNT] = {
     [VP_ANALOGUE] = { "ANALOGUE", VP_GAMEPLAY, l_analogue, (int)(sizeof l_analogue / sizeof l_analogue[0]) },
     [VP_SPRINTBAR] = { "SPRINT", VP_GAMEPLAY, l_sprintbar, (int)(sizeof l_sprintbar / sizeof l_sprintbar[0]) },
     [VP_DAYNIGHT] = { "DAY / NIGHT", VP_GAMEPLAY, l_daynight, (int)(sizeof l_daynight / sizeof l_daynight[0]) },
+    [VP_WEATHER] = { "WEATHER", VP_GAMEPLAY, l_weather, (int)(sizeof l_weather / sizeof l_weather[0]) },
     [VP_CAMERA]  = { "CAMERA", VP_GAMEPLAY, l_camera, (int)(sizeof l_camera / sizeof l_camera[0]) },
     [VP_RADIO]   = { "RADIO", VP_GAMEPLAY, l_radio, (int)(sizeof l_radio / sizeof l_radio[0]) },
     [VP_GORE]    = { "GORE", VP_GAMEPLAY, l_gore, (int)(sizeof l_gore / sizeof l_gore[0]) },
@@ -1869,6 +1877,17 @@ int gta2_menu_input(X86Ctx *ctx)
     }
     if (n0 && act0 == ACT_MAIN_PLAY && wr_rd8(f + FE_EDGE + 4)) {   /* Enter on PLAY: its page */
         wr_wr8(f + FE_EDGE + 4, 0);
+        /* the last played profile (Player\plyrslot), once a run: the game sets it on its own PLAY page, which the port
+         * does not use - until LOAD GAME picked a profile, profile 0 was current and RESUME GAME missing (2026-12-06,
+         * the Android #10 reporter's saves: plyrslot 1) */
+        static int last_profile_set;
+        if (!last_profile_set) {
+            uint32_t v;
+            last_profile_set = 1;
+            if (wr_reg_get_dword(REG_GTA2 "\\Player", "plyrslot", &v) && v < GTA2_PROFILES &&
+                (int)v != gta2_prof_current() && gta2_prof_used((int)v))
+                gta2_prof_select(ctx, f, (int)v);
+        }
         uint32_t a = PORT_PAGE;
         call_this(ctx, FN_GOTO_PAGE, f, 1, &a);
         lang_init();

@@ -261,3 +261,49 @@ out:
     free(sty);
     return img;
 }
+
+/* WEATHER: one sprite of the .sty in its own size and colours: frame of a group (0 car, 1 ped, 2 code object, 3 map object,
+ * 4 user, 5 font); malloc'd RGBA (R low, 0 = see-through), *w x *h, or NULL */
+uint32_t *gta2_radar_sprite_rgba(const char *sty_host, int group, int frame, int *w, int *h)
+{
+    size_t sn = 0;
+    unsigned char *sty = read_all(sty_host, &sn);
+    uint32_t *img = NULL;
+    if (!sty || group < 0 || group > 5)
+        goto out;
+    size_t plen = 0, xlen = 0, glen = 0, ilen = 0, blen = 0, pblen = 0;
+    style s = { 0 };
+    s.ppal = chunk(sty, sn, "GBST", "PPAL", &plen);
+    s.palx = chunk(sty, sn, "GBST", "PALX", &xlen);
+    const unsigned char *sprg = chunk(sty, sn, "GBST", "SPRG", &glen), *sprx = chunk(sty, sn, "GBST", "SPRX", &ilen);
+    const unsigned char *sprb = chunk(sty, sn, "GBST", "SPRB", &blen), *palb = chunk(sty, sn, "GBST", "PALB", &pblen);
+    s.nppal = plen;
+    if (!s.ppal || !s.palx || xlen < 32768 || !sprg || !sprx || !sprb || blen < 12 || !palb || pblen < 2)
+        goto out;
+    uint32_t sp = (uint32_t)frame;
+    for (int g = 0; g < group; g++)
+        sp += rd16le(sprb + 2 * g);
+    uint32_t tiles = rd16le(palb);
+    if (sp >= ilen / 8 || tiles + sp >= 16384)
+        goto out;
+    const unsigned char *e = sprx + 8 * (size_t)sp;
+    uint32_t ptr = rd32le(e);
+    int sw = e[4], sh = e[5];
+    if (!sw || !sh || (size_t)ptr + (size_t)(sh - 1) * 256 + (size_t)sw > glen)
+        goto out;
+    uint32_t pal = rd16le(s.palx + 2 * (size_t)(tiles + sp));
+    img = calloc((size_t)sw * (size_t)sh, sizeof(uint32_t));
+    if (!img)
+        goto out;
+    for (int y = 0; y < sh; y++)
+        for (int x = 0; x < sw; x++) {
+            uint32_t c = sprg[ptr + (size_t)y * 256 + (size_t)x];
+            if (c)
+                img[y * sw + x] = pal_colour(&s, pal, c);
+        }
+    *w = sw;
+    *h = sh;
+out:
+    free(sty);
+    return img;
+}

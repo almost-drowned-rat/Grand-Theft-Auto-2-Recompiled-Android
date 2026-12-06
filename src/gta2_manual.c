@@ -1851,3 +1851,25 @@ void sub_0045A460(RECOMP_PARAMS)
     ctx->r_eax = gta2_wheel_tick_ms(ctx->r_eax);
     g_gta2_tick_ms = ctx->r_eax ? ctx->r_eax : 33;
 }
+
+/* ---- patch 1.03's script fixes (gta2_scrfix.c) ------------------------------------------------------------------
+ * sub_0047F280 (thiscall script manager, (const char *name), ret 4) reads the level's main script; sub_00475E90
+ * (thiscall, (name, u16 *out), ret 8) a mission's, from the file or the preload cache. After each the fixes go in,
+ * before the declarations' pass (sub_00481400) and before the mission runs. */
+void gta2_scrfix_main(void);
+void gta2_scrfix_mission(void);
+extern void sub_0047F280_gen(RECOMP_PARAMS);
+void sub_0047F280(RECOMP_PARAMS)
+{
+    sub_0047F280_gen(ctx, base);
+    gta2_scrfix_main();
+}
+extern void sub_00475E90_gen(RECOMP_PARAMS);
+void sub_00475E90(RECOMP_PARAMS)
+{
+    uint32_t eax;
+    sub_00475E90_gen(ctx, base);
+    eax = ctx->r_eax;
+    gta2_scrfix_mission();
+    ctx->r_eax = eax;
+}

@@ -106,10 +106,17 @@ void gta2_carfire_draw(void);   /* gta2_carfire.c */
 void gta2_fx_draw(void);        /* gta2_fx.c */
 int gta2_carfire_haze(float (*out)[5], int max);   /* gta2_carfire.c */
 void gbh_haze(const float (*src)[5], int n);
+void gta2_fog_draw(void);       /* gta2_fog.c */
 
+
+static float g_world_light[3] = { 1, 1, 1 };   /* the world's light of this frame, kept at its end (WEATHER) */
 
 void gbh_daynight_world_end(void)
 {
+    for (int c = 0; c < 3; c++) {
+        float a = g_dn && g_dn_frame == g_gfx.frames ? g_dn_amb[c] : g_ambient;
+        g_world_light[c] = (a < 0 ? 0 : a > 255 ? 255 : a) / 255.0f;
+    }
     g_dn = 0;
     /* ENHANCED LIGHTING: the car fires' smoke, embers and sparks over the world, under the glow */
     if (gbh_lighting_enhanced() && g_fit_frame == g_gfx.frames && fit_solve()) {
@@ -121,6 +128,9 @@ void gbh_daynight_world_end(void)
         }
         gta2_fx_draw();   /* embers over the smoke */
     }
+    /* WEATHER > FOG (gta2_fog.c): over the world, under the glow and the HUD, in any LIGHTING */
+    if (g_fit_frame == g_gfx.frames && fit_solve())
+        gta2_fog_draw();
     g_dn_end_frame = g_gfx.frames;
     /* ENHANCED LIGHTING: the world's glow, before the HUD (dev split screen: the right half only); a renderer mod
      * has its own */
@@ -2353,6 +2363,90 @@ void gbh_port_rect(float x, float y, float w, float h, uint32_t rgba)
         return;
     gvert q[4] = { { x, y, 1, 0, 0, rgba }, { x + w, y, 1, 0, 0, rgba }, { x + w, y + h, 1, 0, 0, rgba },
                    { x, y + h, 1, 0, 0, rgba } };
+    gvert gv[6] = { q[0], q[1], q[2], q[0], q[2], q[3] };
+    emit(g_white->set, BLEND_ALPHA, gv, 6);
+}
+
+/* ---- WEATHER (src/gta2_fog.c): the world <-> screen of this frame's fit ---- */
+/* the camera's height (the z where the fit's depth reaches 0); 0 = no fit */
+int gbh_camera_z(float *z)
+{
+    if (g_fit_ok <= 0 || g_fit_frame != g_gfx.frames || !(fabs(g_az[0]) > 1e-9))
+        return 0;
+    *z = (float)g_az[1];
+    return 1;
+}
+
+/* the map rectangle the game screen shows at height z (x0, y0, x1, y1 in blocks); 0 = none */
+int gbh_view_rect(float z, float r[4])
+{
+    if (g_fit_ok <= 0 || g_fit_frame != g_gfx.frames || !(fabs(g_az[0]) > 1e-9) || !(fabs(g_ax[0]) > 1e-12) ||
+        !(fabs(g_ay[0]) > 1e-12))
+        return 0;
+    double iv = (z - g_az[1]) / g_az[0];
+    if (!(iv > 1e-6))
+        return 0;
+    double sx[2] = { 0, g_gfx.w }, sy[2] = { 0, g_gfx.h };
+    for (int i = 0; i < 2; i++) {
+        r[0 + 2 * i] = (float)(g_ax[0] * sx[i] * iv + g_ax[1] * iv + g_ax[2]);
+        r[1 + 2 * i] = (float)(g_ay[0] * sy[i] * iv + g_ay[1] * iv + g_ay[2]);
+    }
+    if (r[0] > r[2]) { float t = r[0]; r[0] = r[2]; r[2] = t; }
+    if (r[1] > r[3]) { float t = r[1]; r[1] = r[3]; r[3] = t; }
+    return 1;
+}
+
+/* the world's light now (0..1 per channel: the level's ambient, DAY / NIGHT's sky) for port things lit like it */
+void gbh_world_light(float rgb[3])
+{
+    for (int c = 0; c < 3; c++)
+        rgb[c] = g_world_light[c];
+}
+
+/* a picture lying in the map: centre x, y at height z, w x h blocks, turned by rot; tex from gbh_port_atlas_create;
+ * rgba (RGBA bytes) modulates it; lit 1 = in the world's light, 0 = its colour as it is */
+void gbh_map_sprite(void *tex, float x, float y, float z, float w, float h, float rot, uint32_t rgba, int lit)
+{
+    wr_vk_texture *t = tex;
+    if (g_mod_r || !t || g_fit_ok <= 0 || !pipes_init())
+        return;
+    const float cu[4] = { -1, 1, 1, -1 }, cv[4] = { -1, -1, 1, 1 }, u[4] = { 0, 1, 1, 0 }, v[4] = { 0, 0, 1, 1 };
+    float cs = cosf(rot), sn = sinf(rot), hw = w * 0.5f, hh = h * 0.5f;
+    gvert q[4];
+    float wp[4][3];
+    for (int i = 0; i < 4; i++) {
+        float mx = x + cu[i] * hw * cs - cv[i] * hh * sn, my = y + cu[i] * hw * sn + cv[i] * hh * cs;
+        memset(&q[i], 0, sizeof q[i]);
+        if (!map_to_screen(mx, my, z, &q[i]))
+            return;
+        q[i].u = u[i];
+        q[i].v = v[i];
+        q[i].rgba = rgba;
+        memset(q[i].l, 0xFF, sizeof q[i].l);
+        wp[i][0] = mx;
+        wp[i][1] = my;
+        wp[i][2] = z;
+    }
+    if (lit)
+        light_quad(q, wp, rgba);
+    gvert gv[6] = { q[0], q[1], q[2], q[0], q[2], q[3] };
+    emit(t->set, BLEND_ALPHA, gv, 6);
+}
+
+/* FOG: a thin veil over the whole game screen (rgba: R in the low byte, alpha = thickness) */
+void gbh_fog_veil(uint32_t rgba)
+{
+    if (!(rgba >> 24))
+        return;
+    if (g_mod_r) {
+        if (g_mod_r->port_rect)
+            g_mod_r->port_rect(0, 0, (float)g_gfx.w, (float)g_gfx.h, rgba);
+        return;
+    }
+    if (!pipes_init() || !g_white)
+        return;
+    float w = (float)g_gfx.w, h = (float)g_gfx.h;
+    gvert q[4] = { { 0, 0, 1, 0, 0, rgba }, { w, 0, 1, 0, 0, rgba }, { w, h, 1, 0, 0, rgba }, { 0, h, 1, 0, 0, rgba } };
     gvert gv[6] = { q[0], q[1], q[2], q[0], q[2], q[3] };
     emit(g_white->set, BLEND_ALPHA, gv, 6);
 }

@@ -13,7 +13,7 @@
  * gta2_state.c hooks that change game state, the MP rules), or the net code (wr_net / dplay wire format, gta2_mp
  * lockstep). Menus, drawing, sound, input mapping do not need it. tools/check_netver.sh stops a release where such
  * files changed since the last release tag but the number did not. */
-#define GTA2_MP_PROTO 1
+#define GTA2_MP_PROTO 2
 uint32_t gta2_mp_netver(void);
 /* OUT OF SYNC (maintainer 2026-12-05): 0 in sync, 1 just found (show the message), 2 the message has shown - end the
  * game now (gta2_menu.c) */

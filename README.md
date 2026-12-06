@@ -53,14 +53,14 @@ compiled **on your device** once, and then it plays - with a gamepad, a handheld
 | 🩸 | **Gore** | - blood on or off<br>- bodies that stay<br>- bigger and longer-lasting pools<br>- bloody tyre tracks from every car that runs someone over<br>- bloody drift marks out of the pool<br>- its own chance for NPC cars and your car, in 5 % steps |
 | 🗺️ | **Map and minimap** | - a radar drawn from the game's own map files<br>- round or square, size, zoom and place of your choice<br>- the game's own symbols for phones, tokens, weapons, power-ups and kill frenzies<br>- police cars as the HUD's wanted head<br>- navigation arrows on the minimap's rim<br>- the whole district in the pause menu, with a legend and the progress list<br>- OPEN MAP straight from play |
 | 🎞️ | **Smooth frames** | - 30 (original), 60 or 120 FPS<br>- the frames in between interpolated<br>- the game logic keeps its original 30 ticks a second<br>- V-Sync, FPS counter, frame time |
-| 🌙 | **Day / night, camera, saving** | - day, sunset, night and sunrise<br>- a full day in 24, 48 or 96 minutes, or every phase set yourself<br>- a steady manual camera without the automatic zoom<br>- one distance on foot and one in a car<br>- SAVE GAME from the pause menu, free<br>- crash-safe saves |
+| 🌙 | **Day / night, weather, camera, saving** | - day, sunset, night and sunrise<br>- fog in three strengths, made of the game's own pictures<br>- a full day in 24, 48 or 96 minutes, or every phase set yourself<br>- a steady manual camera without the automatic zoom<br>- one distance on foot and one in a car<br>- SAVE GAME from the pause menu, free<br>- crash-safe saves |
 | 🏠 | **Main menu and profiles** | - a main menu in the game's own look: PLAY, MULTIPLAYER, RECOMP OPTIONS<br>- a page per profile: areas, bonus stages, save games<br>- rename and delete a profile right in the LOAD GAME list<br>- cheats per profile<br>- an on-screen keyboard for typing with a controller<br>- multiplayer: coming soon |
 | 🧩 | **Mods** | - every folder in `mods/` is a mod<br>- graphics, maps, scripts, texts and sounds<br>- nothing in the game's own folder is changed<br>- switched on and off in RECOMP OPTIONS > MODS<br>- on Android only mods without code |
 | 📻 | **Radio and MIXTAPE** | - hold L3 / LS in a car: a car radio, pick the station from a list or turn the TUNE knob, with real noise in between<br>- REMEMBER RADIO STATION: your last station in every car<br>- your own music as a radio station<br>- MP3, FLAC, Ogg Vorbis and WAV<br>- one album folder each under `media/`<br>- all albums or one, in order or shuffled |
 | 📺 | **Shaders** | - RetroArch slang shader presets through librashader<br>- the whole libretro collection as one `.zip`<br>- imported in BACK > Import / Export > Shaders |
 | 🖥️ | **Graphics driver** | - Vulkan 1.1<br>- the system driver is enough<br>- or a Turnip driver package of your choice |
 | 🌍 | **9 languages** | - English and Spanish with the game<br>- German, French, Italian, Polish, Russian, Japanese and Chinese with the translations pack<br>- all game texts |
-| 🕹️ | **Gameplay extras** | - a short sprint with a stamina bar<br>- the old GTA 2 Manager's settings: pedestrians, traffic<br>- the game's cheats as switches |
+| 🕹️ | **Gameplay extras** | - the fixes of the official patch 1.03 built in: no patch to install<br>- a short sprint with a stamina bar<br>- JUMP ASSIST: jumps a little further, if you want<br>- the old GTA 2 Manager's settings: pedestrians, traffic<br>- the game's cheats as switches |
 
 ## Play in three steps
 
@@ -289,6 +289,14 @@ original. After an app update the game is built again from that copy - no need t
 
 See the desktop repository for the port; this branch adds `packaging/android/` (the app: setup, side menu, touch
 controls, Vulkan driver loader) and its kit builder `packaging/android/make_setup_assets.py`.
+
+## Credits
+
+<a href="https://github.com/ThirThee"><img src="https://github.com/ThirThee.png" width="48" alt="ThirThee"></a>
+
+- [ThirThee](https://github.com/ThirThee) - the icon and logo (issue #11), and the save that found the jump bug
+  (issue #10)
+- [maverick-hunter](https://github.com/maverick-hunter) - the analogue controls
 
 ## Licence
 

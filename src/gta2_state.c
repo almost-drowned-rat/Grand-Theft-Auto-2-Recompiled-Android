@@ -167,6 +167,7 @@ int gta2_twin_move_angle(uint32_t obj)
  * pause (3 s from empty standing still, 6 s if the ped keeps walking). Once it
  * hits zero the sprint stays locked until the button is released and the bar is full again. Counted in on-foot steps (one per game tick, 30.3 Hz). */
 #define SPRINT_FACTOR 1.4f
+#define JUMP_ASSIST_FACTOR 1.15f   /* JUMP ASSIST: +15 % in the air */
 #define SPRINT_HZ 30.3f
 /* SPRINT > PRESET 1 / 2 (ENHANCEMENTS > SPRINT page; maintainer 2026-11-28): two sets of numbers -
  *   1 (default) the maintainer's: 2.5 s of running, refill after 2.5 s, empty -> full in 8 s ("GTA had no sprint at
@@ -388,7 +389,11 @@ float gta2_sprint_factor(uint32_t obj)
      * is not applied: the game jumps at its full speed as with CLASSIC. Scaled, a half-pushed stick (the touch stick,
      * mostly) made the jump half as long and the player fell short of platforms and crates (Android #9, #10). */
     int air = obj && wr_mem_valid(obj, 0x14) && wr_rd32(obj + 0x10) == 15;
-    float f = (g_sprint_left > 0 ? SPRINT_FACTOR : 1.0f) * (air ? 1.0f : g_feel_scale);
+    /* JUMP ASSIST (maintainer 2026-12-06, Android #10: platform jumps are pixel-exact in the original game): in the air
+     * the speed a little higher, so the jump lands a little further - a jump that just reached its platform still does,
+     * one that fell just short now lands. Off = the game's own jump. */
+    float jump = air && opt_get(OPT_JUMP_ASSIST) ? JUMP_ASSIST_FACTOR : 1.0f;
+    float f = (g_sprint_left > 0 ? SPRINT_FACTOR : 1.0f) * (air ? jump : g_feel_scale);
     if (f == 1.0f)
         return 1.0f;
     uint32_t ped = gta2_player_ped();

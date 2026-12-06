@@ -101,6 +101,12 @@ enum {
     OPT_EXIT_ARROW,        /* AT PLAYER / ON MINIMAP / BOTH / OFF: the arrow to the level's exit, on its own (issue #24) */
     OPT_GANG_ARROW_ALPHA,  /* 100% .. 25%: how solid the gang arrows are drawn (issue #24) */
     OPT_GANG_MAP_ALPHA,    /* 100% .. 25%: the same for the gang phones and gang arrow marks in the minimap (issue #24) */
+    /* ENHANCEMENTS > WEATHER (gta2_weather.c, gta2_fog.c; 2026-12-06) */
+    OPT_WEATHER,           /* OFF / ON */
+    OPT_WEATHER_MODE,      /* ALWAYS / RANDOM / BY TIME OF DAY */
+    OPT_WEATHER_FOG,       /* FOG STRENGTH: LIGHT / MEDIUM / THICK */
+    OPT_WEATHER_DAY, OPT_WEATHER_SUNSET, OPT_WEATHER_NIGHT, OPT_WEATHER_SUNRISE,   /* BY TIME OF DAY: CLEAR / FOG */
+    OPT_JUMP_ASSIST,       /* OFF / ON: a jump goes a little further (+15 %), so platform jumps need less precision (Android #10) */
     OPT_COUNT
 };
 
