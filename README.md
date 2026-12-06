@@ -86,8 +86,8 @@ built again from the app's own copy - only when the game's code changed (an upda
 
 ## Status
 
-**v0.9.2** - based on
-[Grand Theft Auto 2 Recompiled v1.3.3](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v1.3.3)
+**v0.9.3** - based on
+[Grand Theft Auto 2 Recompiled v1.3.4](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled/releases/tag/v1.3.4)
 (Windows / Linux). Download the APK from
 [Releases](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android/releases) and install it
 (Android 10+, arm64). It is signed with the project's own key - every later update installs over it and keeps your
