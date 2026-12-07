@@ -944,9 +944,21 @@ void sub_00434B80(RECOMP_PARAMS)
         static uint32_t blank;
         static int logged;
         if (!blank) {
-            blank = wr_galloc(0x100);   /* position 0,0,0 */
+            /* Issue #16 (Android 0.9.3, "Power Station"): sub_0041F180 (the on-screen test) reads the rect of the
+             * sprite's second corner cache, [spr+0xC] +0x30..+0x44, with no test - a sprite with no caches sent it
+             * to guest 0x30. So both caches ([spr+4], [spr+0xC]) point to one valid, empty cache: corners and rect
+             * all 0 at the map's corner (not on screen, in no area), valid byte +0x48 = 1. */
+            uint32_t cache = wr_galloc(0x50);
+            blank = cache ? wr_galloc(0x100) : 0;   /* position 0,0,0 */
             for (uint32_t i = 0; blank && i < 0x100; i += 4)
                 wr_wr32(blank + i, 0);
+            for (uint32_t i = 0; blank && i < 0x50; i += 4)
+                wr_wr32(cache + i, 0);
+            if (blank) {
+                wr_wr8(cache + 0x48, 1);
+                wr_wr32(blank + 0x4, cache);
+                wr_wr32(blank + 0xC, cache);
+            }
         }
         if (blank) {
             if (logged < 5) {
