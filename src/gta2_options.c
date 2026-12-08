@@ -350,8 +350,8 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_EXIT_ARROW]     = { "LEVEL EXIT ARROW", "exit_arrow", 4, v_exitarrow, l_exitarrow, 1, apply_nothing },   /* issue #24 */
     [OPT_GANG_ARROW_ALPHA] = { "GANG ARROWS TRANSPARENCY", "gang_arrow_alpha", 21, v_galpha, l_galpha, 0, apply_nothing },   /* issue #24 */
     [OPT_GANG_MAP_ALPHA] = { "GANG PHONES TRANSPARENCY", "gang_map_alpha", 21, v_galpha, l_galpha, 0, apply_nothing },   /* issue #24 */
-    /* ENHANCEMENTS > WEATHER (maintainer 2026-12-06): off by default - the original picture */
-    [OPT_WEATHER]        = { "WEATHER", "weather", 2, v_onoff, l_onoff, 0, apply_nothing },
+    /* ENHANCEMENTS > WEATHER (maintainer 2026-12-06, after v1.3.4): natural weather is ON by default, MODE RANDOM */
+    [OPT_WEATHER]        = { "WEATHER", "weather", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_WEATHER_MODE]   = { "MODE", "weather_mode", 3, v_wmode, l_wmode, 1, apply_nothing },
     [OPT_WEATHER_FOG]    = { "FOG STRENGTH", "weather_fog", 3, v_fog, l_fog, 0, apply_nothing },
     [OPT_WEATHER_DAY]    = { "DAY", "weather_day", 2, v_wkind, l_wkind, 0, apply_nothing },
