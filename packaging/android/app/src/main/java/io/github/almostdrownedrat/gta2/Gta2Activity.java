@@ -64,6 +64,10 @@ public class Gta2Activity extends SDLActivity {
             Os.setenv("XR_NATIVE_DIR", nat, true);
             Os.setenv("XR_HOST_ROOT", getFilesDir().getAbsolutePath(), true);
             Os.setenv("SDL_VULKAN_LIBRARY", new File(nat, "libvulkan_port.so").getAbsolutePath(), true);
+            // gamepads only through Android's own input (as PPSSPP does), not SDL's HIDAPI over USB: HIDAPI claims an
+            // Xbox 360 / PlayStation pad on USB (a Retroid Pocket's built-in controls in XInput mode are one) and SDL
+            // then skips the Android device - without the USB permission the pad gave no input at all (issue #15)
+            Os.setenv("SDL_JOYSTICK_HIDAPI", "0", false);
         } catch (ErrnoException e) {
             Log.w(TAG, "setenv: " + e);
         }
