@@ -439,6 +439,14 @@ public class Gta2Activity extends SDLActivity {
                 l.add(new SideMenu.Item("Move and resize single buttons") {
                     @Override void run() { mMenu.close(); mOverlay.setEditing(true); }
                 });
+                l.add(new SideMenu.Check("Snap to grid") {     // issue #12: like PPSSPP's Snap, for even layouts
+                    @Override boolean get() { return mOverlay.getSnap(); }
+                    @Override void set(boolean on) { mOverlay.setSnap(on); }
+                });
+                l.add(new SideMenu.Item("Grid size") {         // 8-64 dp in steps of 4
+                    @Override String value() { return mOverlay.getGrid() + " dp"; }
+                    @Override void step(int d) { mOverlay.setGrid(mOverlay.getGrid() + TouchOverlay.GRID_STEP * d); }
+                });
                 l.add(new SideMenu.Item("Size of all buttons") {   // 50-150 %, on top of each button's own size
                     @Override String value() { return pct(mOverlay.getScale()); }
                     @Override void step(int d) { mOverlay.setScale(Math.max(0.5f, Math.min(1.5f, mOverlay.getScale() + 0.25f * d))); }

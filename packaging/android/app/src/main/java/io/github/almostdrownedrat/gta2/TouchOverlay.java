@@ -59,6 +59,11 @@ public class TouchOverlay extends View {
     private float sens = 1f;                          // stick sensitivity: full deflection after 1/sens of the radius
     private int mode = MODE_AUTO, opacity = 50;
     private float pinchStart, pinchScale;             // editor: two fingers on a button resize it
+    // editor: snap to a grid (issue #12, like PPSSPP's Snap / Grid): the lines run out from the screen's centre, so
+    // mirrored buttons left and right land on the same lines; sizes snap to steps of 10 %
+    private boolean snap;
+    private int grid = 16;                            // dp
+    static final int GRID_MIN = 8, GRID_MAX = 64, GRID_STEP = 4;
     private boolean padActive, editing;
     // touch state: which pointer holds which control; the stick's origin
     private final int[] owner = new int[N];
@@ -112,6 +117,8 @@ public class TouchOverlay extends View {
         fixedStick = prefs.getBoolean("fixedstick", false);
         mode = prefs.getInt("mode", MODE_AUTO);
         opacity = prefs.getInt("opacity", 50);
+        snap = prefs.getBoolean("snap", false);
+        grid = Math.max(GRID_MIN, Math.min(GRID_MAX, prefs.getInt("grid", 16)));
         if (!prefs.getBoolean("ls_shown_090", false)) {   // 0.9.0, once: LS shown for everyone (the radio is on L3)
             hidden[LS] = false;
             hidden[RS] = false;
@@ -133,7 +140,8 @@ public class TouchOverlay extends View {
         for (int i = 0; i < N; i++) {
             e.putFloat("x" + i, cx[i]); e.putFloat("y" + i, cy[i]); e.putBoolean("h" + i, hidden[i]); e.putFloat("s" + i, sc[i]);
         }
-        e.putFloat("gscale", gscale).putFloat("sens", sens).putInt("mode", mode).putInt("opacity", opacity).putBoolean("fixedstick", fixedStick).apply();
+        e.putFloat("gscale", gscale).putFloat("sens", sens).putInt("mode", mode).putInt("opacity", opacity).putBoolean("fixedstick", fixedStick)
+         .putBoolean("snap", snap).putInt("grid", grid).apply();
     }
 
     void resetLayout() {
@@ -156,6 +164,12 @@ public class TouchOverlay extends View {
     /** the radius of control i in pixels: its base size x its own (pinch) x all buttons (menu) */
     private float rad(int i) { return r[i] * sc[i] * gscale * dp; }
     void setOpacity(int o) { opacity = o; save(); invalidate(); }
+    boolean getSnap() { return snap; }
+    void setSnap(boolean s) { snap = s; save(); invalidate(); }
+    int getGrid() { return grid; }
+    void setGrid(int g) { grid = Math.max(GRID_MIN, Math.min(GRID_MAX, g)); save(); invalidate(); }
+    /** a position in pixels on the grid: whole grid steps away from the screen's centre c */
+    private float snapPx(float v, float c) { float g = grid * dp; return c + Math.round((v - c) / g) * g; }
     boolean isHidden(int i) { return hidden[i]; }
     void setHidden(int i, boolean h) { hidden[i] = h; save(); invalidate(); }
     void setEditing(boolean e) { editing = e; updateVisibility(); invalidate(); }
@@ -281,10 +295,12 @@ public class TouchOverlay extends View {
             pinchScale = sc[dragControl];
         } else if (a == MotionEvent.ACTION_MOVE && dragControl >= 0 && pinchStart > 0 && e.getPointerCount() >= 2) {
             float d = (float) Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
-            sc[dragControl] = Math.max(0.5f, Math.min(2.5f, pinchScale * d / pinchStart));
+            float s = Math.max(0.5f, Math.min(2.5f, pinchScale * d / pinchStart));
+            sc[dragControl] = snap ? Math.round(s * 10f) / 10f : s;
             invalidate();
         } else if (a == MotionEvent.ACTION_MOVE && dragControl >= 0 && pinchStart == 0) {
             float nx = (e.getX() + dragDx), ny = (e.getY() + dragDy), w = getWidth(), h = getHeight();
+            if (snap) { nx = snapPx(nx, w / 2); ny = snapPx(ny, h / 2); }
             int c = dragControl;
             if (centred(c)) cx[c] = (nx - w / 2) / dp;
             else cx[c] = nx < w / 2 ? nx / dp : (nx - w) / dp;
@@ -347,6 +363,17 @@ public class TouchOverlay extends View {
             android.util.Log.i("GTA2", "[TOUCH] controls drawn first at " + getWidth() + "x" + getHeight()
                                + " (mode " + mode + ", pad " + padActive + ", opacity " + opacity + ")");
         int al = editing ? 200 : opacity * 255 / 100;
+        if (editing && snap) {   // the grid: thin lines, the centre lines thicker (PPSSPP's SnapGrid)
+            float w = getWidth(), h = getHeight(), g = grid * dp;
+            line.setColor(Color.argb(60, 255, 255, 255));
+            line.setStrokeWidth(Math.max(1f, dp / 2));
+            for (float x = w / 2 - (int) (w / 2 / g) * g; x < w; x += g) c.drawLine(x, 0, x, h, line);
+            for (float y = h / 2 - (int) (h / 2 / g) * g; y < h; y += g) c.drawLine(0, y, w, y, line);
+            line.setColor(Color.argb(110, 255, 255, 255));
+            line.setStrokeWidth(2 * dp);
+            c.drawLine(w / 2, 0, w / 2, h, line);
+            c.drawLine(0, h / 2, w, h / 2, line);
+        }
         line.setStrokeWidth(2 * dp);
         for (int i = 0; i < N; i++) {
             if (hidden[i] && !editing) continue;
@@ -393,7 +420,8 @@ public class TouchOverlay extends View {
         if (editing) {
             text.setColor(Color.WHITE);
             text.setTextSize(16 * dp);
-            c.drawText("Drag a button to move it, pinch it with two fingers to resize - BACK when done",
+            c.drawText("Drag a button to move it, pinch it with two fingers to resize"
+                       + (snap ? " (snaps to the grid)" : "") + " - BACK when done",
                        getWidth() / 2f, 40 * dp, text);
         }
     }
