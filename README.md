@@ -19,7 +19,6 @@
 <p align="center">
   <a href="#highlights">Highlights</a> ·
   <a href="#play-in-three-steps">Play in three steps</a> ·
-  <a href="#how-it-works">How it works</a> ·
   <a href="#status">Download</a> ·
   <a href="#features-in-detail">Features</a> ·
   <a href="#playing">Playing</a> ·
@@ -67,20 +66,6 @@ compiled **on your device** once, and then it plays - with a gamepad, a handheld
 1. **Download** the APK from the [latest release](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android/releases/latest) and install it.
 2. **Open GTA 2 Recomp and pick your GTA 2** - the free 2004 installer `GTA2.exe` with **Browse...** or an installed GTA 2 with **Folder...** (and, if you like, the translations pack and a graphics driver).
 3. **Tap Install and wait a few minutes once** while your game is built on the device - then tap **Play**.
-
-## How it works
-
-```mermaid
-flowchart LR
-    A["Your GTA2.exe<br/>(2004 freeware installer)<br/>or GTA 2 folder"] --> B["Copy the game files<br/>into the app's folder"]
-    B --> C["Translate<br/>the game's code to C"]
-    C --> D["Compile<br/>on your device"]
-    D --> E["Native GTA 2<br/>for Android"]
-```
-
-The app carries no game code: at the first start it copies your game files into its own folder, translates the game's
-code to C and compiles it on your device. Your installer or folder is only read; after an app update the game is
-built again from the app's own copy - only when the game's code changed (an update of the app alone starts at once).
 
 ---
 
