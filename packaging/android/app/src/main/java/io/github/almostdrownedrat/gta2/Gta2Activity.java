@@ -151,16 +151,124 @@ public class Gta2Activity extends SDLActivity {
     protected void onResume() {
         super.onResume();
         immersive();                // (back from Home / another app: the bars hidden again)
+        if (Integer.bitCount(rotationMask()) > 1) startRotListener();
     }
 
-    /** Always landscape (issue #3). SDL_CreateWindow calls this through JNI; with an empty SDL_HINT_ORIENTATIONS and a
-     *  resizable window SDL asks for SCREEN_ORIENTATION_FULL_USER, which drops the manifest's landscape: a phone held
-     *  upright turned the game to portrait (and after turning back the touch controls were gone). The game's own
-     *  SDL_Init / SDL_Quit resets hints, so the rule sits here and ignores w / h / hint. */
+    /** SDL_CreateWindow calls this through JNI; with an empty SDL_HINT_ORIENTATIONS and a resizable window SDL asks for
+     *  SCREEN_ORIENTATION_FULL_USER, which dropped the manifest's landscape (issue #3: a phone held upright turned the
+     *  game to portrait). The game's own SDL_Init / SDL_Quit resets hints, so the rule sits here and ignores w / h /
+     *  hint: the player's ROTATION choice (BACK > Controls, issue #18) decides. */
     @Override
     public void setOrientationBis(int w, int h, boolean resizable, String hint) {
-        Log.i(TAG, "[ORIENT] SDL asked w=" + w + " h=" + h + " resizable=" + resizable + " hint='" + hint + "' -> landscape");
-        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        Log.i(TAG, "[ORIENT] SDL asked w=" + w + " h=" + h + " resizable=" + resizable + " hint='" + hint + "' -> rotation rule");
+        applyRotation();
+    }
+
+    // ---- Rotation (issue #18, the maintainer's design 2026-12-18) -------------------------------------------
+    // The player ticks the allowed angles: 0 = landscape (the default), 90 = portrait, 180 = landscape upside down,
+    // 270 = portrait upside down. One ticked: fixed there. Several: the picture follows the device's turning, but only
+    // to the ticked angles (Android has no constant for e.g. 0 + 90, so an OrientationEventListener picks the fixed
+    // orientation) - and not while the system's rotation lock is on. Portrait: the picture at the top edge, the touch
+    // controls below it with a layout of their own (TouchOverlay). Shared Android base: a port changes ROT_DEFAULT only.
+    static final int ROT_0 = 1, ROT_90 = 2, ROT_180 = 4, ROT_270 = 8;
+    static final int ROT_DEFAULT = ROT_0;                  // GTA 2: landscape only, as before
+    private android.view.OrientationEventListener mRotListener;
+    private int mRotAngle = -1;                            // the angle requested last (0 / 90 / 180 / 270)
+
+    int rotationMask() {
+        int m = getSharedPreferences("rotation", MODE_PRIVATE).getInt("rotation", ROT_DEFAULT) & 15;
+        return m == 0 ? ROT_DEFAULT : m;
+    }
+
+    void setRotationMask(int m) {
+        if ((m & 15) == 0) return;                         // at least one angle stays ticked
+        getSharedPreferences("rotation", MODE_PRIVATE).edit().putInt("rotation", m & 15).apply();
+        Log.i(TAG, "[ORIENT] rotation angles " + rotationText(m));
+        applyRotation();
+    }
+
+    static String rotationText(int m) {
+        StringBuilder b = new StringBuilder();
+        for (int a = 0; a < 4; a++) if ((m & (1 << a)) != 0) b.append(b.length() > 0 ? " + " : "").append(a * 90);
+        return b.toString();
+    }
+
+    private static int orientationFor(int angle) {
+        switch (angle) {
+            case 90:  return android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+            case 180: return android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
+            case 270: return android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT;
+            default:  return android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+        }
+    }
+
+    private void requestAngle(int angle) {
+        if (angle == mRotAngle) return;
+        mRotAngle = angle;
+        Log.i(TAG, "[ORIENT] " + angle + " degrees");
+        setRequestedOrientation(orientationFor(angle));
+    }
+
+    /** The angle the screen shows now (0 / 90 / 180 / 270 in the sense above), from the display's rotation. */
+    private int currentAngle() {
+        int rot = getWindowManager().getDefaultDisplay().getRotation();
+        boolean land = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        boolean naturalLand = land == (rot == android.view.Surface.ROTATION_0 || rot == android.view.Surface.ROTATION_180);
+        return angleForStep(naturalLand, (4 - rot) % 4);
+    }
+
+    /** step = the device turned clockwise by step * 90 degrees from its natural position (the sensor's 0 / 90 / 180 /
+     *  270); natural portrait (phones, the Odin 2's panel) or natural landscape (many tablets). */
+    private static int angleForStep(boolean naturalLand, int step) {
+        return naturalLand ? new int[] { 0, 270, 180, 90 }[step] : new int[] { 90, 180, 270, 0 }[step];
+    }
+
+    void applyRotation() {
+        int m = rotationMask();
+        if (Integer.bitCount(m) == 1) {
+            stopRotListener();
+            requestAngle(Integer.numberOfTrailingZeros(m) * 90);
+            return;
+        }
+        int cur = currentAngle();                          // several: stay where we are when that is allowed
+        if ((m & (1 << (cur / 90))) == 0)
+            cur = Integer.numberOfTrailingZeros(m) * 90;
+        mRotAngle = -1;
+        requestAngle(cur);
+        startRotListener();
+    }
+
+    private void startRotListener() {
+        if (mRotListener != null) { mRotListener.enable(); return; }
+        mRotListener = new android.view.OrientationEventListener(this) {
+            @Override
+            public void onOrientationChanged(int o) {
+                if (o == ORIENTATION_UNKNOWN) return;
+                try {   // the system's rotation lock is respected: locked = the picture stays where it is
+                    if (android.provider.Settings.System.getInt(getContentResolver(),
+                            android.provider.Settings.System.ACCELEROMETER_ROTATION, 1) == 0) return;
+                } catch (Exception e) { /* no setting: follow */ }
+                int step = ((o + 45) / 90) % 4;
+                int off = Math.abs(o - step * 90);
+                if (Math.min(off, 360 - off) > 30) return;    // near a corner: no flapping between two angles
+                int rot = getWindowManager().getDefaultDisplay().getRotation();
+                boolean land = getResources().getConfiguration().orientation
+                               == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+                boolean naturalLand = land == (rot == android.view.Surface.ROTATION_0 || rot == android.view.Surface.ROTATION_180);
+                int angle = angleForStep(naturalLand, step);
+                if ((rotationMask() & (1 << (angle / 90))) != 0) requestAngle(angle);
+            }
+        };
+        if (mRotListener.canDetectOrientation()) mRotListener.enable();
+        else Log.i(TAG, "[ORIENT] no orientation sensor: stays at " + mRotAngle);
+    }
+
+    private void stopRotListener() { if (mRotListener != null) mRotListener.disable(); }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopRotListener();
     }
 
     /** A size change (rotation, fold, split screen): the touch controls lay out and draw again for the new size. */
@@ -342,7 +450,8 @@ public class Gta2Activity extends SDLActivity {
         };
     }
 
-    // Controls (the maintainer's order 2026-12-05): Controllers, Edit touch controls, Reset touch layout
+    // Controls (the maintainer's order 2026-12-05): Controllers, Edit touch controls, Reset touch layout; Rotation
+    // at the end (issue #18, the maintainer 2026-12-18: under Controls, so every port takes it over easily)
     private SideMenu.Page controlsPage() {
         return new SideMenu.Page() {
             public String title() { return "Controls"; }
@@ -351,6 +460,36 @@ public class Gta2Activity extends SDLActivity {
                 l.add(new SideMenu.Item("Controllers") { @Override void run() { mMenu.push(padPage()); } });
                 l.add(new SideMenu.Item("Edit touch controls") { @Override void run() { mMenu.push(editPage()); } });
                 l.add(new SideMenu.Item("Reset touch layout") { @Override void run() { mOverlay.resetLayout(); mMenu.refresh(); } });
+                l.add(new SideMenu.Item("Rotation: " + rotationText(rotationMask())) {   // issue #18
+                    @Override void run() { mMenu.push(rotationPage()); } });
+                return l;
+            }
+        };
+    }
+
+    /** Rotation (issue #18): a box per angle; one ticked = fixed, several = follows the device's turning. */
+    private SideMenu.Page rotationPage() {
+        return new SideMenu.Page() {
+            public String title() { return "Rotation"; }
+            public java.util.List<SideMenu.Item> items() {
+                java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
+                String[] names = { "0\u00b0  landscape", "90\u00b0  portrait", "180\u00b0  landscape, upside down",
+                                   "270\u00b0  portrait, upside down" };
+                for (int a = 0; a < 4; a++) {
+                    final int bit = 1 << a;
+                    l.add(new SideMenu.Check(names[a]) {
+                        @Override boolean get() { return (rotationMask() & bit) != 0; }
+                        @Override void set(boolean on) {
+                            int m = on ? rotationMask() | bit : rotationMask() & ~bit;
+                            if (m != 0) setRotationMask(m);          // the last ticked angle stays
+                            mMenu.refresh();
+                        }
+                    });
+                }
+                l.add(new SideMenu.Item(Integer.bitCount(rotationMask()) > 1
+                        ? "Several ticked: turns with the device (not while rotation is locked)"
+                        : "One ticked: the picture stays at this angle"));
+                l.add(new SideMenu.Item("Portrait: the picture at the top, touch controls below, with a layout of their own"));
                 return l;
             }
         };

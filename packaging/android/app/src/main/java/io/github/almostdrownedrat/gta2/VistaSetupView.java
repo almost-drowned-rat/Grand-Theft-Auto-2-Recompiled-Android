@@ -69,6 +69,8 @@ final class VistaSetupView extends View {
     private final boolean adreno;
     private String driver;              // shown name
     private boolean driverByPlayer;
+    private boolean driverKept;         // a Turnip driver already in use (an update's rebuild): shown, and it stays
+    private boolean systemPicked;       // "System driver" chosen in the box: a Turnip in use is dropped at Install
     private final List<String> driverChoices = new ArrayList<>();
 
     private float fraction;
@@ -113,6 +115,16 @@ final class VistaSetupView extends View {
 
     /** The Turnip line chosen (a file picked), not the system driver. */
     boolean driverFromFile() { return driverByPlayer; }
+
+    /** The driver already in use (from an earlier setup or the BACK menu): its name on the driver line. */
+    void setCurrentDriver(String name) {
+        driver = name;
+        driverKept = true;
+        invalidate();
+    }
+
+    /** "System driver" chosen in the box while a Turnip driver was in use. */
+    boolean systemPicked() { return systemPicked; }
 
     /** BACK: a box open -> its "no"; installing -> ask; else quit. */
     void back() {
@@ -210,6 +222,8 @@ final class VistaSetupView extends View {
                     }
                     driver = "system driver";
                     driverByPlayer = false;
+                    systemPicked = driverKept;
+                    driverKept = false;
                 }
         }
         invalidate();
@@ -446,7 +460,7 @@ final class VistaSetupView extends View {
         p.setTypeface(regular);
         p.setTextSize(10.5f * s);
         p.setColor(0xFF6D6D6D);
-        c.drawText(driverByPlayer ? "Turnip from your file - change it any time in the BACK menu."
+        c.drawText(driverByPlayer || driverKept ? "Turnip from your file - change it any time in the BACK menu."
                                   : "No driver comes with the app. A Turnip driver (Snapdragon) can be chosen here or later in the BACK menu.",
                    L, ty, p);
         ty += 17 * s;
@@ -887,7 +901,7 @@ final class VistaSetupView extends View {
 
     private boolean isCurrent(String choice) {
         if (choice.equals("System driver")) return driver.equals("system driver");
-        return driverByPlayer;                      // the Turnip line: a file was chosen
+        return driverByPlayer || driverKept;        // the Turnip line: a file was chosen, or one is in use
     }
 
     // ---- the backdrop: a procedural "aurora" - dark teal to green with soft light bands (own art) ------------------

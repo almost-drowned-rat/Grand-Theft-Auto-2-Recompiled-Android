@@ -84,7 +84,13 @@ public class TouchOverlay extends View {
         load();
     }
 
+    // Portrait (issue #18): the picture sits at the top edge, the controls in the space below it - a layout of its own
+    // (keys with a "p" in front), the sizes, opacity, stick and editor settings are shared.
+    private boolean portrait;
+    private String key(String k) { return portrait ? "p" + k : k; }
+
     private void defaults() {
+        if (portrait) { portraitDefaults(); return; }
         // the maintainer's own layout (0.9.0, from his phone), evened out: buttons at half size (DEF_SCALE), the
         // shoulder columns LT / LB / LS and RT / RB / RS mirrored with equal gaps, BACK / START even round the centre,
         // A B X Y an even diamond, the right stick between the A and X rows
@@ -104,13 +110,33 @@ public class TouchOverlay extends View {
         for (int i = 0; i < N; i++) { cx[i] = d[i][0]; cy[i] = d[i][1]; r[i] = d[i][2]; }
     }
 
+    /** The portrait start layout: everything anchored to the bottom, below a 4:3 picture on a phone (~390 x 870 dp):
+     *  the left stick and A B X Y in the lower half, the right stick above A B X Y, the shoulder columns at the sides
+     *  further up, BACK / START at the bottom centre. */
+    private void portraitDefaults() {
+        float[][] d = {
+            { -90, -114, 34 },  /* BTN_A */   { -54, -150, 34 },   /* BTN_B */
+            { -126, -150, 34 }, /* BTN_X */   { -90, -186, 34 },   /* BTN_Y */
+            { 28, -400, 26 },   /* LB */      { -28, -400, 26 },   /* RB */
+            { 39, -30, 26 },    /* START (x from the centre) */
+            { 28, -350, 34 },   /* LT */      { -28, -350, 34 },   /* RT */
+            { 100, -150, 70 },  /* STICK */
+            { -39, -30, 26 },   /* BACK (x from the centre) */
+            { 28, -445, 24 },   /* LS */      { -28, -445, 24 },   /* RS */
+            { 100, -330, 22 },  /* UP */      { 100, -250, 22 },   /* DOWN */
+            { 60, -290, 22 },   /* LEFT */    { 140, -290, 22 },   /* RIGHT */
+            { -90, -270, 50 },  /* RSTICK */
+        };
+        for (int i = 0; i < N; i++) { cx[i] = d[i][0]; cy[i] = d[i][1]; r[i] = d[i][2]; }
+    }
+
     private void load() {
         defaults();
         for (int i = 0; i < N; i++) {
-            cx[i] = prefs.getFloat("x" + i, cx[i]);
-            cy[i] = prefs.getFloat("y" + i, cy[i]);
-            hidden[i] = prefs.getBoolean("h" + i, hiddenByDefault(i));
-            sc[i] = prefs.getFloat("s" + i, 1f);
+            cx[i] = prefs.getFloat(key("x" + i), cx[i]);
+            cy[i] = prefs.getFloat(key("y" + i), cy[i]);
+            hidden[i] = prefs.getBoolean(key("h" + i), hiddenByDefault(i));
+            sc[i] = prefs.getFloat(key("s" + i), 1f);
         }
         gscale = prefs.getFloat("gscale", DEF_SCALE);
         sens = prefs.getFloat("sens", 1f);
@@ -126,7 +152,7 @@ public class TouchOverlay extends View {
             prefs.edit().putBoolean("ls_shown_090", true).apply();
         }
         {   // the layout in the log (x y radius scale hidden per button): a player's layout can become the default
-            StringBuilder sb = new StringBuilder("[TOUCH] layout gscale " + gscale + " sens " + sens + " fixed " + fixedStick);
+            StringBuilder sb = new StringBuilder("[TOUCH] " + (portrait ? "portrait" : "landscape") + " layout gscale " + gscale + " sens " + sens + " fixed " + fixedStick);
             for (int i = 0; i < N; i++)
                 sb.append(" | ").append(NAMES[i]).append(' ').append(cx[i]).append(' ').append(cy[i]).append(' ')
                   .append(r[i]).append(' ').append(sc[i]).append(hidden[i] ? " h" : "");
@@ -138,7 +164,8 @@ public class TouchOverlay extends View {
     void save() {
         SharedPreferences.Editor e = prefs.edit();
         for (int i = 0; i < N; i++) {
-            e.putFloat("x" + i, cx[i]); e.putFloat("y" + i, cy[i]); e.putBoolean("h" + i, hidden[i]); e.putFloat("s" + i, sc[i]);
+            e.putFloat(key("x" + i), cx[i]); e.putFloat(key("y" + i), cy[i]); e.putBoolean(key("h" + i), hidden[i]);
+            e.putFloat(key("s" + i), sc[i]);
         }
         e.putFloat("gscale", gscale).putFloat("sens", sens).putInt("mode", mode).putInt("opacity", opacity).putBoolean("fixedstick", fixedStick)
          .putBoolean("snap", snap).putInt("grid", grid).apply();
@@ -227,7 +254,7 @@ public class TouchOverlay extends View {
             if (editing || fixedStick) {   // fixed: its circle and a margin around it
                 float dx = x - px(STICK), dy = y - py(STICK), rr = rad(STICK) * (editing ? 1f : 1.5f);
                 if (dx * dx + dy * dy <= rr * rr) return STICK;
-            } else if (x < getWidth() * 0.4f && y > getHeight() * 0.25f) {
+            } else if (x < getWidth() * (portrait ? 0.5f : 0.4f) && y > getHeight() * (portrait ? 0.45f : 0.25f)) {
                 return STICK;
             }
         }
@@ -350,6 +377,14 @@ public class TouchOverlay extends View {
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
+        if (w > 0 && h > 0 && (h > w) != portrait) {   // turned (issue #18): the other orientation's own layout
+            portrait = h > w;
+            for (int i = 0; i < N; i++) owner[i] = -1;
+            dragControl = -1;
+            stickX = stickY = rstickX = rstickY = 0;
+            send();                                    // nothing stays held across the turn
+            load();
+        }
         android.util.Log.i("GTA2", "[TOUCH] controls " + ow + "x" + oh + " -> " + w + "x" + h + ", "
                            + (getVisibility() == VISIBLE ? "visible" : "hidden") + " (mode " + mode + ", pad " + padActive + ")");
         invalidate();

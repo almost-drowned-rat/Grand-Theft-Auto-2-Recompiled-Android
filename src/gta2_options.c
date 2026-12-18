@@ -661,6 +661,8 @@ static void display_wh(int *w, int *h)
         wr_display_size(w, h);
 }
 
+int opt_aspect_is_auto(void) { return g_val[OPT_ASPECT] == 4; }
+
 double opt_aspect_ratio(void)
 {
     switch (g_val[OPT_ASPECT]) {
@@ -672,7 +674,11 @@ double opt_aspect_ratio(void)
         double r = dh > 0 ? (double)dw / dh : 0;
         return r >= 2.30 && r <= 2.42 ? r : 64.0 / 27.0;
     }
-    case 4: {   /* AUTO: the display's own shape (20:9, 19.5:9, 18:9 ...; GTA 2 Android issue #5), from 4:3 to the
+    case 4: {   /* AUTO: 4:3 while an Android device shows portrait (issue #18: the picture on top, touch below) */
+        extern int g_gta2_portrait;
+        if (g_gta2_portrait)
+            return 4.0 / 3.0;
+        /* else the display's own shape (20:9, 19.5:9, 18:9 ...; GTA 2 Android issue #5), from 4:3 to the
                  * widest the game is made for (21:9 above: pillarboxed) */
         int dw = 0, dh = 0;
         display_wh(&dw, &dh);

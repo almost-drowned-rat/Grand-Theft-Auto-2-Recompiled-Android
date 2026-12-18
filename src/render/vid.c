@@ -130,6 +130,30 @@ int gta2_game_centre(float *x, float *y)
     *y = g_centre_px[1] * (float)wh / (float)ph;
     return 1;
 }
+/* Android rotation (issue #18): in portrait the picture sits at the top edge (the touch controls use the room
+ * below it), not in the middle; a turn between landscape and portrait with ASPECT RATIO AUTO switches the game's width
+ * (AUTO = 4:3 in portrait, gta2_options.c). Desktop: nothing changes. */
+int g_gta2_portrait;
+extern int g_gta2_aspect_pending;
+int opt_aspect_is_auto(void);
+
+static void gta2_portrait_place(int *y)
+{
+#if defined(__ANDROID__)
+    int p = g_vk.extent.height > g_vk.extent.width;
+    if (p != g_gta2_portrait) {
+        wr_log("rotation: %s %ux%u", p ? "portrait" : "landscape", g_vk.extent.width, g_vk.extent.height);
+        g_gta2_portrait = p;
+        if (opt_aspect_is_auto())
+            g_gta2_aspect_pending = 1;
+    }
+    if (p)
+        *y = 0;
+#else
+    (void)y;
+#endif
+}
+
 
 void gfx_flip(void)
 {
@@ -242,6 +266,7 @@ void gfx_flip(void)
     }
     int x, y, w, h;
     wr_vk_fit_rect(g_vk.extent.width, g_vk.extent.height, g_gfx.w, g_gfx.h, &x, &y, &w, &h);
+    gta2_portrait_place(&y);
     g_centre_px[0] = (float)x + (float)w * 0.5f;
     g_centre_px[1] = (float)y + (float)h * 0.5f;
     float black[4] = { 0, 0, 0, 1 };
@@ -795,6 +820,7 @@ void gfx_show_frame_bgrx(const uint8_t *px, uint32_t w, uint32_t h, uint32_t pit
         return;
     int x, y, ww, hh;
     wr_vk_fit_rect(g_vk.extent.width, g_vk.extent.height, w, h, &x, &y, &ww, &hh);
+    gta2_portrait_place(&y);
     float black[4] = { 0, 0, 0, 1 };
     wr_overlay_prepare();
     wr_vk_present_begin(1, black);

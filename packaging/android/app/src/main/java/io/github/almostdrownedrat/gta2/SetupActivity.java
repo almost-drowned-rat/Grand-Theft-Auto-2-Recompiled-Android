@@ -41,6 +41,8 @@ public class SetupActivity extends Activity implements VistaSetupView.Host {
             if (tree) mFolder = true;
             mView.setRow(row, tree ? treeName(uri) : displayName(uri));
         }
+        String inUse = Gta2Activity.driverName(this);       // an update's rebuild: show the driver in use, not "system"
+        if (inUse != null) mView.setCurrentDriver(inUse);
         if (SetupRunner.gameLibrary(this).isFile())
             mView.setNote(gameFiles ? "The app was updated: the game is built again."
                                     : "The app was updated: the game is built again from your installer or folder.");
@@ -159,6 +161,8 @@ public class SetupActivity extends Activity implements VistaSetupView.Host {
         else ch.installer = mRows[VistaSetupView.ROW_INSTALLER];
         ch.translations = mRows[VistaSetupView.ROW_TRANS];
         ch.driver = mView.driverFromFile() ? mDriver : null;
+        if (ch.driver == null && mView.systemPicked())       // back to the system driver from a Turnip in use
+            new java.io.File(Gta2Activity.turnipDir(this), "driver.txt").delete();
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         mRunner = new SetupRunner(this, ch, new SetupRunner.Listener() {
             @Override public void step(String text, float f) { runOnUiThread(() -> mView.progress(text, f)); }
