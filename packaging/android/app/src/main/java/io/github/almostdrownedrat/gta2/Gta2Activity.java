@@ -189,7 +189,7 @@ public class Gta2Activity extends SDLActivity {
 
     static String rotationText(int m) {
         StringBuilder b = new StringBuilder();
-        for (int a = 0; a < 4; a++) if ((m & (1 << a)) != 0) b.append(b.length() > 0 ? " + " : "").append(a * 90);
+        for (int a = 0; a < 4; a++) if ((m & (1 << a)) != 0) b.append(b.length() > 0 ? " + " : "").append(a * 90).append('\u00b0');
         return b.toString();
     }
 
@@ -438,6 +438,9 @@ public class Gta2Activity extends SDLActivity {
                 java.util.List<SideMenu.Item> l = new java.util.ArrayList<>();
                 l.add(new SideMenu.Item("Back to the game") { @Override void run() { mMenu.close(); } });
                 l.add(new SideMenu.Item("Controls") { @Override void run() { mMenu.push(controlsPage()); } });
+                // issue #18: Rotation right under Controls, above Graphics driver (the maintainer 2026-12-18)
+                l.add(new SideMenu.Item("Rotation: " + rotationText(rotationMask())) {
+                    @Override void run() { mMenu.push(rotationPage()); } });
                 String drv = driverName(Gta2Activity.this);   // Settings split up (maintainer 2026-12-05)
                 l.add(new SideMenu.Item("Graphics driver: " + (drv != null ? drv : "system")) {
                     @Override void run() { mMenu.push(driverPage()); }
@@ -450,8 +453,7 @@ public class Gta2Activity extends SDLActivity {
         };
     }
 
-    // Controls (the maintainer's order 2026-12-05): Controllers, Edit touch controls, Reset touch layout; Rotation
-    // at the end (issue #18, the maintainer 2026-12-18: under Controls, so every port takes it over easily)
+    // Controls (the maintainer's order 2026-12-05): Controllers, Edit touch controls, Reset touch layout
     private SideMenu.Page controlsPage() {
         return new SideMenu.Page() {
             public String title() { return "Controls"; }
@@ -460,8 +462,6 @@ public class Gta2Activity extends SDLActivity {
                 l.add(new SideMenu.Item("Controllers") { @Override void run() { mMenu.push(padPage()); } });
                 l.add(new SideMenu.Item("Edit touch controls") { @Override void run() { mMenu.push(editPage()); } });
                 l.add(new SideMenu.Item("Reset touch layout") { @Override void run() { mOverlay.resetLayout(); mMenu.refresh(); } });
-                l.add(new SideMenu.Item("Rotation: " + rotationText(rotationMask())) {   // issue #18
-                    @Override void run() { mMenu.push(rotationPage()); } });
                 return l;
             }
         };

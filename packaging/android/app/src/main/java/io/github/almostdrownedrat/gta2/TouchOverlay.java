@@ -455,9 +455,24 @@ public class TouchOverlay extends View {
         if (editing) {
             text.setColor(Color.WHITE);
             text.setTextSize(16 * dp);
-            c.drawText("Drag a button to move it, pinch it with two fingers to resize"
-                       + (snap ? " (snaps to the grid)" : "") + " - BACK when done",
-                       getWidth() / 2f, 40 * dp, text);
+            String hint = "Drag a button to move it, pinch it with two fingers to resize"
+                          + (snap ? " (snaps to the grid)" : "") + " - BACK when done";
+            // wrapped into lines that fit (portrait, issue #18: one line ran off both edges)
+            float maxW = getWidth() - 32 * dp, ty = 40 * dp;
+            StringBuilder ln = new StringBuilder();
+            for (String w : hint.split(" ")) {
+                String t = ln.length() == 0 ? w : ln + " " + w;
+                if (ln.length() > 0 && text.measureText(t) > maxW) {
+                    c.drawText(ln.toString(), getWidth() / 2f, ty, text);
+                    ty += 22 * dp;
+                    ln.setLength(0);
+                    ln.append(w);
+                } else {
+                    ln.setLength(0);
+                    ln.append(t);
+                }
+            }
+            c.drawText(ln.toString(), getWidth() / 2f, ty, text);
         }
     }
 }
