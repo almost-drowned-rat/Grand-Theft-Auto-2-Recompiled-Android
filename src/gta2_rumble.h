@@ -2,4 +2,5 @@
 #ifndef GTA2_RUMBLE_H
 #define GTA2_RUMBLE_H
 void gta2_rumble_init(void);
+void gta2_rumble_frame(int paused);   /* every HUD frame: rumble when the player loses health */
 #endif

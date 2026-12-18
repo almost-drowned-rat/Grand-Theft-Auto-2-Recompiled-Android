@@ -21,6 +21,15 @@ int  gta2_radar_waypoint_toggle(void);              /* A / Enter: set at the cur
  * (x, y), d wide. Returns NULL past the last line. */
 const char *gta2_radar_legend(X86Ctx *ctx, int n, float x, float y, float d);
 int gta2_radar_legend_count(void);
+/* FULL SCREEN MAP (MAP STYLE, maintainer 2026-12-18): the map over (x, y, w, h), the cursor in its middle, r blocks from
+ * the middle to the top; hide = kinds switched off (bit per legend line, all kinds of the legend in its order) */
+int  gta2_radar_draw_screen(X86Ctx *ctx, float x, float y, float w, float h, float r, uint32_t hide);
+void gta2_radar_cursor_get(float *x, float *y);
+void gta2_radar_cursor_to_player(void);
+int  gta2_radar_kind_count(void);
+/* a HUD sprite of the level's .sty (frame in the user group) as a texture in its own size, cached; NULL if none */
+void *gta2_radar_user_sprite(int frame, int *w, int *h);
+const char *gta2_radar_kind(X86Ctx *ctx, int i, float x, float y, float d, int dim);
 
 /* NAVIGATION ARROWS: before the game draws its arrows (mgr = HUD+0x1F18). Returns 0xFFFFFFFF = draw none,
  * else a mask of arrows made invisible for this one draw; restore puts their visible byte back. */

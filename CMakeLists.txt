@@ -73,6 +73,8 @@ set(GTA2_PORT_SOURCES
     src/gta2_lights.c
     src/gta2_bloodtracks.c
     src/gta2_carfire.c
+    src/gta2_blast.c
+    src/gta2_footprints.c
     src/gta2_fx.c
     src/gta2_fog.c
     src/gta2_weather.c

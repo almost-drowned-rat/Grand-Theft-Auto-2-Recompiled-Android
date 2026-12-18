@@ -1,6 +1,6 @@
 /*
  * GTA 2 recomp - text in languages the game's sprite fonts cannot draw (Polish, Russian, Japanese,
- * Chinese; translations milestone, maintainer 2026-11-26). docs/re/text.md has the game side.
+ * Chinese, Korean; translations milestone, maintainer 2026-11-26). docs/re/text.md has the game side.
  *
  * The language's glyphs come from data/fonts/<letter>.otf in the translations pak (tools/make_font.py:
  * Noto Sans / Noto Sans CJK Bold, cut to the characters the translation uses). At start every glyph of
@@ -13,7 +13,7 @@
  *   - the glyph width sub_004BF570: our advance, so centring, word wrap and the caret agree with drawing;
  *   - the upper-casing sub_004C21A0 for the new letters (Polish, Cyrillic; CJK has no case).
  * The GXT language letter (sub_004C2620 accepts only e f g i s j) is set in gta2_text_after_gxt_ctor.
- * Letters: p Polish, b Portuguese (Brazil), t Portuguese (Portugal), r Russian, c Chinese, n Japanese ('j' is the
+ * Letters: p Polish, b Portuguese (Brazil), t Portuguese (Portugal), r Russian, c Chinese, n Japanese, k Korean ('j' is the
  * game's own kanji path - never used). Portuguese is the game font's accents plus our ã õ Ã Õ.
  */
 #include "wr.h"
@@ -60,7 +60,7 @@ static uint32_t g_buf, g_modep; /* guest scratch: a u16 run, the mode word */
 
 int gta2_text_letter_ours(char c)
 {
-    return c == 'p' || c == 'b' || c == 't' || c == 'r' || c == 'c' || c == 'n';
+    return c == 'p' || c == 'b' || c == 't' || c == 'r' || c == 'c' || c == 'n' || c == 'k';
 }
 char gta2_text_letter(void) { return g_letter; }
 

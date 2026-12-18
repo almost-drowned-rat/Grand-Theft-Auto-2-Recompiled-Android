@@ -43,19 +43,21 @@ float gta2_ui_text_w(int bold, float size, const char *s);
 #define MHZ_TURN 12.0f     /* one turn of the stick (maintainer: shorter turns; was 6) */
 #define TAU 6.2831853f
 #define SLOT_MIX 5
+#define SLOT_OFF 6         /* RADIO OFF (issue #27): the knob turned down to its stop, the list's first line */
+#define F_OFF 86.6f
 
 /* the port's frequencies per station number (1..11) */
 static const float k_freq[12] = { 0, 98.1f, 96.3f, 93.1f, 88.3f, 102.5f, 91.5f, 94.7f, 106.9f, 100.3f, 89.9f, 104.7f };
 
 static int g_open, g_nst, g_lock = -1;
-static int g_st_slot[6];
-static float g_st_f[6];
+static int g_st_slot[7];   /* OFF, 5 stations, MIXTAPE */
+static float g_st_f[7];
 static float g_freq;
 static int g_have_angle;
 static float g_last_angle;
 static int g_btn_down, g_tap;
 static int g_switching, g_target, g_dir, g_tries;
-static int g_remember;   /* the station heard last: its number, 100 = MIXTAPE, 0 none */
+static int g_remember;   /* the station heard last: its number, 100 = MIXTAPE, 200 = OFF, 0 none */
 
 static int net_game(void) { return wr_rd32(0x00673E2Cu) != 0; }
 int gta2_radio_open(void) { return g_open; }
@@ -83,6 +85,10 @@ static int signal_of(X86Ctx *ctx, int k, int mode)
 static void collect(X86Ctx *ctx)
 {
     g_nst = 0;
+    if (opt_get(OPT_RADIO_OFF)) {   /* OFF first: in the cycle it follows MIXTAPE, so the list wraps the same way */
+        g_st_slot[g_nst] = SLOT_OFF;
+        g_st_f[g_nst++] = F_OFF;
+    }
     for (int k = 0; k < 5; k++) {
         uint32_t n = gta2_radio_slot_station(k);
         if (n && (signal_of(ctx, k, 1) > 0x41 || signal_of(ctx, k, 0) > 0x41)) {
@@ -106,26 +112,41 @@ static int index_of_slot(int slot)
 
 static void start_switch(int slot)
 {
-    int now = gta2_radio_now(), ci = index_of_slot(now), ti = index_of_slot(slot);
-    if (slot == now || ti < 0 || ci < 0 || g_nst < 2)
+    int now = gta2_radio_now();
+    if (slot == now)
+        return;
+    if (slot == SLOT_OFF) {   /* OFF at once: no stepping through the stations */
+        g_switching = 0;
+        gta2_radio_set_off(1);
+        return;
+    }
+    if (now == SLOT_OFF) {   /* from OFF: the muted station comes back, then on from there */
+        gta2_radio_set_off(0);
+        now = gta2_radio_now();
+        if (slot == now)
+            return;
+    }
+    int ci = index_of_slot(now), ti = index_of_slot(slot);
+    if (ti < 0 || ci < 0 || g_nst < 2)
         return;
     int fwd = (ti - ci + g_nst) % g_nst;
     g_dir = fwd <= g_nst - fwd ? 1 : 2;
     g_target = slot;
     g_tries = 0;
     g_switching = 1;
-    wr_log("radio: tune to %s (slot %d, %s)", slot == SLOT_MIX ? "MIXTAPE" :
+    wr_log("radio: tune to %s (slot %d, %s)", slot == SLOT_MIX ? "MIXTAPE" :   /* never OFF: that is at once */
            gta2_radio_station_name(gta2_radio_slot_station(slot)), slot, g_dir == 1 ? "next" : "previous");
 }
 
 static float top_freq(void) { return gta2_radio_have_mixtape() ? F_TAPE + 0.4f : F_HI; }
+static float bottom_freq(void) { return opt_get(OPT_RADIO_OFF) ? F_OFF - 0.4f : F_LO; }
 
 static void find_lock(void)
 {
     g_lock = -1;
     for (int i = 0; i < g_nst; i++) {
         float d = fabsf(g_freq - g_st_f[i]);
-        if (g_st_slot[i] == SLOT_MIX ? g_freq >= F_TAPE - LOCK : d < LOCK)
+        if (g_st_slot[i] == SLOT_MIX ? g_freq >= F_TAPE - LOCK : g_st_slot[i] == SLOT_OFF ? g_freq <= F_OFF + LOCK : d < LOCK)
             g_lock = i;
     }
 }
@@ -253,8 +274,8 @@ static void update(X86Ctx *ctx)
         }
         lw = l, rw = r;
     }
-    if (g_freq < F_LO)
-        g_freq = F_LO;
+    if (g_freq < bottom_freq())
+        g_freq = bottom_freq();
     if (g_freq > top_freq())
         g_freq = top_freq();
     int was_lock = g_lock;
@@ -272,9 +293,13 @@ void gta2_radio_tick(X86Ctx *ctx)
         collect(ctx);
         int want = -1;
         for (int i = 0; i < g_nst; i++)
-            if (g_remember == 100 ? g_st_slot[i] == SLOT_MIX
-                                  : g_st_slot[i] < 5 && (int)gta2_radio_slot_station(g_st_slot[i]) == g_remember)
+            if (g_remember == 200 ? g_st_slot[i] == SLOT_OFF
+                : g_remember == 100 ? g_st_slot[i] == SLOT_MIX
+                                    : g_st_slot[i] < 5 && (int)gta2_radio_slot_station(g_st_slot[i]) == g_remember)
                 want = g_st_slot[i];
+        /* REMEMBER beats the car's own memory - also its OFF: only ever one, the one heard last */
+        if (want < 0 && gta2_radio_now() == SLOT_OFF && g_remember != 200)
+            gta2_radio_set_off(0);
         if (want >= 0)
             start_switch(want);
     }
@@ -297,7 +322,9 @@ void gta2_radio_tick(X86Ctx *ctx)
     }
     if (!g_switching && in == 1) {
         int now = gta2_radio_now();
-        if (now == SLOT_MIX)
+        if (now == SLOT_OFF)
+            g_remember = 200;
+        else if (now == SLOT_MIX)
             g_remember = 100;
         else if (now >= 0)
             g_remember = (int)gta2_radio_slot_station(now);
@@ -373,9 +400,11 @@ void gta2_radio_draw(X86Ctx *ctx)
     char t[40];
     const char *s;
     int mix = g_lock >= 0 && g_st_slot[g_lock] == SLOT_MIX;
-    if (g_lock >= 0)
+    if (g_lock >= 0 && g_st_slot[g_lock] == SLOT_OFF)
+        s = "OFF";
+    else if (g_lock >= 0)
         s = mix ? "MIXTAPE" : gta2_radio_station_name(gta2_radio_slot_station(g_st_slot[g_lock]));
-    else if (g_freq > F_HI)
+    else if (g_freq > F_HI || g_freq < F_LO)
         s = "- - -";
     else {
         snprintf(t, sizeof t, "%.1f", (double)g_freq);
@@ -385,7 +414,7 @@ void gta2_radio_draw(X86Ctx *ctx)
     if (tw > 128.0f * u)
         ts *= 128.0f * u / tw;
     gta2_ui_text(1, ts, x0 + 140.0f * u, y0 + 29.0f * u - ts * 0.62f, s, 0xFF1F5AFFu, 2);
-    if (g_lock < 0 && g_freq <= F_HI)
+    if (g_lock < 0 && g_freq <= F_HI && g_freq >= F_LO)
         gta2_ui_text(1, 5.5f * u, x0 + 196.0f * u, y0 + 33.0f * u, "MHz", 0xFF143AA8u, 0);
     /* the tape in the slot when MIXTAPE is tuned */
     if (mix) {
@@ -409,9 +438,12 @@ void gta2_radio_draw(X86Ctx *ctx)
                 gbh_port_rect(lx - 2.0f * p, ry, lw + 4.0f * p, rh, 0xFF303030u);
             uint32_t col = on ? 0xFF1F5AFFu : 0xFFC8C8C8u;
             char f[16];
-            const char *nm = g_st_slot[i] == SLOT_MIX ? "MIXTAPE"
-                                                     : gta2_radio_station_name(gta2_radio_slot_station(g_st_slot[i]));
-            if (g_st_slot[i] == SLOT_MIX)
+            const char *nm = g_st_slot[i] == SLOT_OFF ? "RADIO OFF"
+                             : g_st_slot[i] == SLOT_MIX ? "MIXTAPE"
+                                                        : gta2_radio_station_name(gta2_radio_slot_station(g_st_slot[i]));
+            if (g_st_slot[i] == SLOT_OFF)
+                snprintf(f, sizeof f, "-");
+            else if (g_st_slot[i] == SLOT_MIX)
                 snprintf(f, sizeof f, "TAPE");
             else
                 snprintf(f, sizeof f, "%.1f", (double)g_st_f[i]);
@@ -422,13 +454,13 @@ void gta2_radio_draw(X86Ctx *ctx)
     }
     /* the dial under the radio: the band, the stations' marks, the needle */
     float bx = x0 + 70.0f * u, bw = 226.0f * u, by = y0 + H + 6.0f * p;
-    float span = top_freq() - F_LO;
+    float lo = bottom_freq(), span = top_freq() - lo;
     gbh_port_rect(bx, by, bw, 1.5f * p, 0xC0A0A0A0u);
     for (int i = 0; i < g_nst; i++) {
-        float fx = bx + (g_st_f[i] - F_LO) / span * bw;
+        float fx = bx + (g_st_f[i] - lo) / span * bw;
         gbh_port_rect(fx - 1.0f * p, by - 4.0f * p, 2.0f * p, 9.5f * p, i == g_lock ? 0xFF1F5AFFu : 0xC0C8C8C8u);
     }
-    float nxp = bx + (g_freq - F_LO) / span * bw;
+    float nxp = bx + (g_freq - lo) / span * bw;
     gbh_port_rect(nxp - 1.0f * p, by - 7.0f * p, 2.0f * p, 15.0f * p, 0xFF1F5AFFu);
     (void)ctx;
 }

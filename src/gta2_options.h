@@ -95,6 +95,7 @@ enum {
     OPT_RADIO_REMEMBER,    /* OFF / ON: getting in a car keeps the station heard last, MIXTAPE too (maintainer 2026-12-05) */
     OPT_RADIO_DOUBLE,      /* OFF / ON: RADIO WHEEL on its own button - a double press is the next station (2026-12-05) */
     OPT_RADIO_STYLE,       /* KNOB / LIST: how the RADIO picks (maintainer 2026-12-05) */
+    OPT_RADIO_OFF,         /* OFF / ON: RADIO OFF is a station of its own, after MIXTAPE (issue #27, maintainer 2026-12-13) */
     OPT_ZOOM_SPEED,        /* 0.25X .. 5.0X: how fast the camera zooms in and out (maintainer 2026-12-05) */
     OPT_IZOOM, OPT_IZOOM_CAR, /* INSTANT ZOOM's factor on foot / in a car, 0.6X .. 2.0X (maintainer 2026-12-05) */
     OPT_ARROW_DIST,        /* 0 .. 100 %: the arrows at the player pushed out, 100 % = the screen's edge (issue #24) */
@@ -107,6 +108,21 @@ enum {
     OPT_WEATHER_FOG,       /* FOG STRENGTH: LIGHT / MEDIUM / THICK */
     OPT_WEATHER_DAY, OPT_WEATHER_SUNSET, OPT_WEATHER_NIGHT, OPT_WEATHER_SUNRISE,   /* BY TIME OF DAY: CLEAR / FOG */
     OPT_JUMP_ASSIST,       /* OFF / ON: a jump goes a little further (+15 %), so platform jumps need less precision (Android #10) */
+    OPT_CAR_CAMERA,        /* ORIGINAL / CENTRED / LOOK-AHEAD: where the car sits in the view while driving (issues #25, #30) */
+    OPT_LOOKAHEAD,         /* SHORT / MEDIUM / FAR: how far LOOK-AHEAD looks at top speed (issue #25) */
+    OPT_RUMBLE_BLAST,      /* OFF / ON: explosions rumble (with RUMBLE on) */
+    OPT_RUMBLE_DAMAGE,     /* OFF / ON: losing health rumbles, stronger the fewer hearts are left */
+    OPT_RUMBLE_RUNOVER,    /* OFF / ON: a soft bump when the player runs someone over */
+    OPT_BUTTON_STYLE,     /* AUTO / XBOX / PLAYSTATION / NINTENDO: the pad symbols in the menus (maintainer 2026-12-18) */
+    /* ENHANCEMENTS > EXPLOSIONS (issue #30, gta2_blast.c; ENHANCED LIGHTING draws them) */
+    OPT_DEBRIS,            /* OFF / FEW / MANY: pieces of a blown-up car, partly in its own colour */
+    OPT_BLAST_SMOKE,       /* OFF / ON: a dark cloud after a blast */
+    OPT_BLAST_CLOUD,       /* OFF / ORIGINAL / MUSHROOM / PLUME / RANDOM: the big cloud some blasts raise (gta2_blast.c) */
+    OPT_SCORCH,            /* OFF / ON: a burnt patch on the ground where it blew up */
+    OPT_FOOTPRINTS,        /* OFF / PLAYER / NPC / ALL: who walking through a blood pool leaves bloody footprints (GORE, 2026-12-18) */
+    OPT_MAP_STYLE,         /* CLASSIC / FULL SCREEN: the map OPEN MAP shows (MINIMAP page, maintainer 2026-12-18) */
+    OPT_MENU_STYLE,        /* CLASSIC / MODERN: the pause menu's look (RENDERING page, maintainer 2026-12-18) */
+    OPT_OPTS_STYLE,        /* CLASSIC / MODERN: the RECOMP OPTIONS' look - tabs, list, details (maintainer 2026-12-18) */
     OPT_COUNT
 };
 

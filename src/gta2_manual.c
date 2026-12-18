@@ -20,6 +20,7 @@
 #include "gta2_state.h"
 #include "gta2_options.h"
 #include "gta2_saveany.h"
+#include "gta2_rumble.h"
 #include "mods/gta2_mods.h"
 #include "platform/wr_platform.h"
 #include <stdio.h>
@@ -1043,6 +1044,7 @@ void sub_004CA440(RECOMP_PARAMS)   /* draws the HUD each frame (thiscall HUD) */
     gta2_camera_distance_apply();   /* CAMERA DISTANCE: writes only when the setting changed */
     gta2_fixed_camera_apply();      /* FIXED CAMERA: the fixed height of the player's cameras */
     gta2_saveany_frame(gta2_pause_open());   /* SAVE ANYWHERE: the height-still counter */
+    gta2_rumble_frame(gta2_pause_open());    /* RUMBLE: a pulse when the player takes damage */
     gta2_saveany_game_running(ctx);          /* ... and the save name after a LOAD GAME */
     if (!gta2_pause_open())
         gta2_surface_debug_step(ctx);        /* settings.ini debug_surface: SINK / BACK from CHEATS (issue #16) */
@@ -1349,6 +1351,69 @@ void sub_004528A0(RECOMP_PARAMS)
  * heading). With FIXED CAMERA on, for the player's own cameras, the target goes back to what it was before the
  * call: no speed zoom, no lead - the car in the middle. GTA2_CAM_LOG=1 logs the largest speed raise (to tune the
  * fixed height, gta2_gameplay.c FIXED_HEIGHT_Q14). */
+/* ---- CAR CAMERA (issues #25, #30; maintainer 2026-12-18) -------------------------------------------------------
+ * One camera setting for driving, in the same wrapper: ORIGINAL = the game's own lead (240 / 180 px by the heading,
+ * jumping in at its speed threshold), CENTRED = no lead, the car in the middle (what MANUAL CAMERA did until now),
+ * LOOK-AHEAD = our own lead: the view moves ahead of the car in the driving direction, so the car sits toward the
+ * screen edge it drives away from (#25). Direction = the game's own lead vector (its velocity heading: backwards
+ * when reversing, gone below its threshold); length = a share of the view's half size (the widescreen rect's E =
+ * (7 + z) / zoom / 2, x times the aspect: the same on screen at any zoom) by the game's speed measure (the speed
+ * raise 16 x |v|: 0 below 1.5, about 5.76 at the fastest cars); glides over about 0.6 s, frame-rate independent -
+ * no jump on braking, turning or reversing. Nothing reads the lead (docs/re/camera_distance.md 7); a network game
+ * keeps the original (the view rect drives spawning). */
+static struct { float lx, ly; uint64_t last; } g_lead[2];   /* player+0x90, player+0x208 */
+
+static int lead_slot(uint32_t cam)
+{
+    uint32_t p = gta2_player();
+    return p && cam == p + 0x208 ? 1 : 0;
+}
+
+static void car_lead_reset(uint32_t cam)
+{
+    int i = lead_slot(cam);
+    g_lead[i].lx = g_lead[i].ly = 0.0f;
+    g_lead[i].last = 0;
+}
+
+static void car_lead(uint32_t cam, uint32_t px, uint32_t py, int32_t gx, int32_t gy, int32_t raise)
+{
+    static const float k_share[] = { 0.35f, 0.5f, 0.65f };   /* SHORT / MEDIUM / FAR: of the half view at top speed */
+    int i = lead_slot(cam), d = opt_get(OPT_LOOKAHEAD);
+    if (d < 0 || d > 2)
+        d = 1;
+    float want_x = 0.0f, want_y = 0.0f;
+    float len = sqrtf((float)gx * (float)gx + (float)gy * (float)gy);
+    float share = ((float)raise / 16384.0f - 1.5f) / 3.0f;   /* 0 at the threshold, 1 from 4.5 up */
+    int32_t zoom = (int32_t)MEM32(cam + 0xA4);
+    if (len > 1.0f && share > 0.0f && zoom > 0) {
+        if (share > 1.0f)
+            share = 1.0f;
+        int32_t E = fxmul(fxmul(0x1C000 + (int32_t)MEM32(cam + 0xA0), fxdiv(0x4000, zoom)), 0x2000);
+        float s = share * k_share[d];
+        want_x = (float)gx / len * s * (float)fxmul(E, cam_aspect(cam));
+        want_y = (float)gy / len * s * (float)E;
+    }
+    uint64_t now = SDL_GetTicksNS();
+    float dt = g_lead[i].last ? (float)((now - g_lead[i].last) / 1e9) : 0.0f;
+    g_lead[i].last = now;
+    if (dt > 0.25f)
+        dt = 0.25f;
+    float k = dt / (0.6f + dt);
+    g_lead[i].lx += (want_x - g_lead[i].lx) * k;
+    g_lead[i].ly += (want_y - g_lead[i].ly) * k;
+    MEM32(px) = (uint32_t)((int32_t)MEM32(px) + (int32_t)g_lead[i].lx);
+    MEM32(py) = (uint32_t)((int32_t)MEM32(py) + (int32_t)g_lead[i].ly);
+}
+
+int gta2_car_camera(void)
+{
+    if (wr_rd32(0x00673E2Cu))
+        return CAR_CAM_ORIGINAL;   /* network game: every player the same simulation */
+    int m = opt_get(OPT_CAR_CAMERA);
+    return m >= CAR_CAM_ORIGINAL && m <= CAR_CAM_LOOKAHEAD ? m : CAR_CAM_CENTRED;
+}
+
 extern void sub_0041EBF0_gen(RECOMP_PARAMS);
 void sub_0041EBF0(RECOMP_PARAMS)
 {
@@ -1379,13 +1444,20 @@ void sub_0041EBF0(RECOMP_PARAMS)
         peak = raise;
         wr_log("camera: speed raise peak %.3f (Q14 0x%X)", peak / 16384.0, (unsigned)peak);
     }
-    if (!gta2_fixed_camera_on())
+    int32_t gx = (int32_t)MEM32(px) - (int32_t)x0, gy = (int32_t)MEM32(py) - (int32_t)y0;   /* the game's own lead */
+    if (gta2_fixed_camera_on())
+        MEM32(pz) = z0;   /* no speed zoom: the fixed height comes from cam+0x40 */
+    int mode = gta2_car_camera();
+    if (mode == CAR_CAM_ORIGINAL) {
+        car_lead_reset(cam);
         return;
-    uint32_t eax = ctx->r_eax;
-    MEM32(px) = x0;   /* no lead: the car in the middle */
+    }
+    MEM32(px) = x0;   /* CENTRED: no lead, the car in the middle */
     MEM32(py) = y0;
-    MEM32(pz) = z0;   /* no speed zoom: the fixed height comes from cam+0x40 */
-    ctx->r_eax = eax;
+    if (mode == CAR_CAM_LOOKAHEAD)
+        car_lead(cam, px, py, gx, gy, raise);
+    else
+        car_lead_reset(cam);
 }
 
 /* ---- painted headlamps (maintainer 2026-11-27: "the right one should be off") ---------------------------------
@@ -1784,7 +1856,7 @@ void sub_004B1E40(RECOMP_PARAMS)   /* radio volume / static per tick: the game s
 {
     gta2_radio_before_volume();
     sub_004B1E40_gen(ctx, base);
-    if (gta2_mixtape_audible() || gta2_radio_noise_on()) {
+    if (gta2_mixtape_audible() || gta2_radio_noise_on() || gta2_radio_off_now()) {
         uint32_t r[6] = { ctx->r_eax, ctx->r_ecx, ctx->r_edx, ctx->r_ebx, ctx->r_esi, ctx->r_edi };
         uint32_t a[2] = { 0, 0 };   /* slot 0, volume 0 */
         ctx->r_ecx = 0x0066C950u;

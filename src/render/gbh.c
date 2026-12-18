@@ -34,7 +34,10 @@ static const uint32_t k_fs[] =
 
 /* ---- state ---------------------------------------------------------------------------------- */
 
-enum { BLEND_OPAQUE, BLEND_ALPHA, BLEND_ADD, BLEND_N };
+/* BLEND_ACC: alpha blending into the fog layer (colour premultiplied, alpha = coverage, from a clear target);
+ * BLEND_PREMUL: that layer over the picture (ONE, 1 - alpha; the picture's alpha stays) - together exactly the same
+ * picture as blending each wisp onto it directly */
+enum { BLEND_OPAQUE, BLEND_ALPHA, BLEND_ADD, BLEND_ACC, BLEND_PREMUL, BLEND_N };
 
 /* wx..l: ENHANCED LIGHTING only (base alpha 255 = lit per pixel; zero for everything else) */
 typedef struct gvert {
@@ -58,6 +61,7 @@ typedef struct gtex {
     int dirty;
     uint64_t used_frame;
     float avg[3];              /* ENHANCED LIGHTING: mean colour of the visible texels (0..1), for glows */
+    uint32_t mean;             /* the plain mean colour of the visible texels (RGBA bytes): a car's paint, for DEBRIS */
     int sprite;                /* ENHANCED LIGHTING: the style's sprite drawn (-1 none / not found), for pixels */
     uint32_t sprite_px;        /* the pixel pointer sprite was looked up for */
     int neon;                  /* ENHANCED LIGHTING: a lit sign (bright saturated colours on a dark ground) */
@@ -104,6 +108,7 @@ static uint64_t g_fit_frame;   /* (defined below) */
 static int fit_solve(void);
 void gta2_carfire_draw(void);   /* gta2_carfire.c */
 void gta2_fx_draw(void);        /* gta2_fx.c */
+void gta2_blast_draw(void);     /* gta2_blast.c */
 int gta2_carfire_haze(float (*out)[5], int max);   /* gta2_carfire.c */
 void gbh_haze(const float (*src)[5], int n);
 void gta2_fog_draw(void);       /* gta2_fog.c */
@@ -127,6 +132,7 @@ void gbh_daynight_world_end(void)
             gbh_haze((const float (*)[5])hz, nh);
         }
         gta2_fx_draw();   /* embers over the smoke */
+        gta2_blast_draw();   /* after a blast: its smoke cloud, the debris in the air (gta2_blast.c) */
     }
     /* WEATHER > FOG (gta2_fog.c): over the world, under the glow and the HUD, in any LIGHTING */
     if (g_fit_frame == g_gfx.frames && fit_solve())
@@ -164,6 +170,7 @@ static int g_vk_ready;
 /* current batch */
 static VkDescriptorSet g_bset;
 static int g_bblend = -1;
+static uint32_t g_layer_w, g_layer_h;   /* the fog layer is being drawn (its size), 0 = the game picture */
 static VkDeviceSize g_boff;
 static uint32_t g_bcount;
 static VkCommandBuffer g_bcmd;
@@ -273,6 +280,15 @@ static int pipes_init(void)
             if (b == BLEND_ALPHA) {
                 ba.srcColorBlendFactor = ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
                 ba.dstColorBlendFactor = ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            } else if (b == BLEND_ACC) {
+                ba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+                ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+                ba.dstColorBlendFactor = ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            } else if (b == BLEND_PREMUL) {
+                ba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+                ba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+                ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+                ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
             } else {
                 ba.srcColorBlendFactor = ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
                 ba.dstColorBlendFactor = ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
@@ -320,8 +336,9 @@ static void flush(void)
         return;
     VkCommandBuffer cmd = g_bcmd;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipes[g_bblend]);
-    VkViewport v = { 0, 0, (float)g_gfx.tw, (float)g_gfx.th, 0, 1 };
-    VkRect2D sc = { { 0, 0 }, { g_gfx.tw, g_gfx.th } };
+    uint32_t vw = g_layer_w ? g_layer_w : g_gfx.tw, vh = g_layer_w ? g_layer_h : g_gfx.th;
+    VkViewport v = { 0, 0, (float)vw, (float)vh, 0, 1 };
+    VkRect2D sc = { { 0, 0 }, { vw, vh } };
     vkCmdSetViewport(cmd, 0, 1, &v);
     vkCmdSetScissor(cmd, 0, 1, &sc);
     float W = (float)g_gfx.w, H = (float)g_gfx.h;
@@ -346,6 +363,8 @@ static void emit(VkDescriptorSet set, int blend, const gvert *v, uint32_t n)
     VkCommandBuffer cmd = gfx_begin_drawing();
     if (!cmd || !pipes_init())
         return;
+    if (g_layer_w && blend == BLEND_ALPHA)
+        blend = BLEND_ACC;
     if (cmd != g_bcmd || set != g_bset || blend != g_bblend) {
         flush();
         g_bcmd = cmd;
@@ -519,6 +538,7 @@ static void tex_upload(gtex *t)
     }
     {   /* the mean colour of the visible texels, weighted by brightness (a glow's light colour) */
         double r = 0, g = 0, b = 0, wsum = 0;
+        uint64_t mr = 0, mg = 0, mb = 0, mn = 0;
         for (uint32_t y = 0; y < h; y++)
             for (uint32_t x = 0; x < w; x++) {
                 uint32_t c = g_rgba[(size_t)y * s + x];
@@ -527,7 +547,9 @@ static void tex_upload(gtex *t)
                 double cr = (c & 255) / 255.0, cg = (c >> 8 & 255) / 255.0, cb = (c >> 16 & 255) / 255.0;
                 double wt = cr + cg + cb;
                 r += cr * wt; g += cg * wt; b += cb * wt; wsum += wt;
+                mr += c & 255; mg += c >> 8 & 255; mb += c >> 16 & 255; mn++;
             }
+        t->mean = mn ? 0xFF000000u | (uint32_t)(mb / mn) << 16 | (uint32_t)(mg / mn) << 8 | (uint32_t)(mr / mn) : 0;
         double n = (double)w * h;
         t->avg[0] = wsum > 0 ? (float)(r / n) : 0;   /* x coverage: a small spark lights less than a fireball */
         t->avg[1] = wsum > 0 ? (float)(g / n) : 0;
@@ -758,8 +780,15 @@ static int g_nglow[2], g_gcur;
 typedef struct neon { float x, y, z, r, g, b, area; } neon;
 static neon g_neon[2][96];
 static int g_nneon[2];
-static double g_fx[3][4], g_fy[3][4], g_fz[2][3];   /* normal equations (matrix | rhs) */
-static int g_fn, g_fit_ok;
+/* Two sets of normal equations (matrix | rhs): [0] every point, [1] the points that agree with the last frame's
+ * fit. Maintainer 2026-12-18: the fog jumped at every flamethrower / shotgun shot - in those frames a lit draw whose
+ * map position does not match its screen place (the floating points number, drawn huge at the ped) pulled the
+ * least squares off, the view rect fell from ~18 x 15 to ~6 x 6 blocks and the fog's wisps were scattered anew
+ * (GTA2_FOG_LOG). A point more than FIT_TOL blocks from where the last good fit puts it is left out; after a camera
+ * cut (most points disagree) every point counts, as before. */
+#define FIT_TOL 3.0
+static double g_fx[2][3][4], g_fy[2][3][4], g_fz[2][2][3];
+static int g_fn[2], g_fit_ok, g_fit_prev;   /* g_fit_prev: g_ax / g_ay hold a good fit of an earlier frame */
 static uint64_t g_fit_frame = ~0ull;
 static double g_ax[3], g_ay[3], g_az[2];
 
@@ -768,29 +797,33 @@ static void fit_reset(void)
     memset(g_fx, 0, sizeof g_fx);
     memset(g_fy, 0, sizeof g_fy);
     memset(g_fz, 0, sizeof g_fz);
-    g_fn = 0;
+    g_fn[0] = g_fn[1] = 0;
     g_fit_ok = 0;
 }
 
 static void fit_add(float sx, float sy, float rhw, float wx, float wy, float wz)
 {
-    if (rhw <= 1e-6f || g_fn > 4000)
+    if (rhw <= 1e-6f || g_fn[0] > 4000)
         return;
     double iv = 1.0 / rhw, ux[3] = { sx * iv, iv, 1.0 }, uy[3] = { sy * iv, iv, 1.0 }, uz[2] = { iv, 1.0 };
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 3; j++) {
-            g_fx[i][j] += ux[i] * ux[j];
-            g_fy[i][j] += uy[i] * uy[j];
+    int good = g_fit_prev && fabs(g_ax[0] * ux[0] + g_ax[1] * iv + g_ax[2] - wx) +
+                             fabs(g_ay[0] * uy[0] + g_ay[1] * iv + g_ay[2] - wy) < FIT_TOL;
+    for (int s = 0; s <= good; s++) {
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                g_fx[s][i][j] += ux[i] * ux[j];
+                g_fy[s][i][j] += uy[i] * uy[j];
+            }
+            g_fx[s][i][3] += ux[i] * wx;
+            g_fy[s][i][3] += uy[i] * wy;
         }
-        g_fx[i][3] += ux[i] * wx;
-        g_fy[i][3] += uy[i] * wy;
+        for (int i = 0; i < 2; i++) {
+            for (int j = 0; j < 2; j++)
+                g_fz[s][i][j] += uz[i] * uz[j];
+            g_fz[s][i][2] += uz[i] * wz;
+        }
+        g_fn[s]++;
     }
-    for (int i = 0; i < 2; i++) {
-        for (int j = 0; j < 2; j++)
-            g_fz[i][j] += uz[i] * uz[j];
-        g_fz[i][2] += uz[i] * wz;
-    }
-    g_fn++;
     g_fit_ok = 0;
 }
 
@@ -819,13 +852,20 @@ static int fit_solve(void)
     if (g_fit_ok)
         return g_fit_ok > 0;
     g_fit_ok = -1;
-    if (g_fn < 16 || !solve3(g_fx, g_ax) || !solve3(g_fy, g_ay))
+    /* the agreeing points when they are most of the frame, else all (a camera cut, the first frame) */
+    int s = g_fn[1] >= 16 && 2 * g_fn[1] > g_fn[0] ? 1 : 0;
+    double ax[3], ay[3];
+    if (g_fn[s] < 16 || !solve3(g_fx[s], ax) || !solve3(g_fy[s], ay))
         return 0;
-    double det = g_fz[0][0] * g_fz[1][1] - g_fz[0][1] * g_fz[1][0];
+    double (*fz)[3] = g_fz[s];
+    double det = fz[0][0] * fz[1][1] - fz[0][1] * fz[1][0];
     if (fabs(det) < 1e-12)
         return 0;
-    g_az[0] = (g_fz[0][2] * g_fz[1][1] - g_fz[0][1] * g_fz[1][2]) / det;
-    g_az[1] = (g_fz[0][0] * g_fz[1][2] - g_fz[1][0] * g_fz[0][2]) / det;
+    memcpy(g_ax, ax, sizeof ax);
+    memcpy(g_ay, ay, sizeof ay);
+    g_az[0] = (fz[0][2] * fz[1][1] - fz[0][1] * fz[1][2]) / det;
+    g_az[1] = (fz[0][0] * fz[1][2] - fz[1][0] * fz[0][2]) / det;
+    g_fit_prev = 1;
     g_fit_ok = 1;
     return 1;
 }
@@ -1445,11 +1485,41 @@ void gbh_fx_light(float x, float y, float z, float r, float g, float b, float ra
 }
 
 void gta2_bloodtracks_tile(uint64_t frame, int bx, int by, float z);   /* gta2_bloodtracks.c */
-void gta2_bloodtracks_pool(float x, float y, float z);
+void gta2_bloodtracks_pool(float x, float y, float z, float r);
+void gta2_footprints_person(uint64_t frame, uint32_t obj, float x, float y, float z);   /* gta2_footprints.c */
+void gta2_footprints_tile(uint64_t frame, int bx, int by, float z);
+
+/* a blood pool sprite drawn: its centre, and its radius as drawn - the map size of its quad, times the port's scale
+ * (GORE > BIGGER POOLS draws some 1.6x); the blood covers about 0.7 of the quad's half width */
+static void pool_report(uint32_t verts, int n)
+{
+    float x = 0, y = 0, z = 0, vx[8], vy[8];
+    if (n > 8)
+        n = 8;
+    for (int i = 0; i < n; i++) {
+        vx[i] = rdf(verts + 0x80u + 0x20u * (uint32_t)i);
+        vy[i] = rdf(verts + 0x84u + 0x20u * (uint32_t)i);
+        x += vx[i];
+        y += vy[i];
+        z += rdf(verts + 0x88u + 0x20u * (uint32_t)i);
+    }
+    x /= (float)n;
+    y /= (float)n;
+    float half = 0.0f;
+    for (int i = 0; i < n; i++) {
+        float h = fmaxf(fabsf(vx[i] - x), fabsf(vy[i] - y));
+        if (h > half)
+            half = h;
+    }
+    gta2_bloodtracks_pool(x, y, z / (float)n, 0.7f * half * g_port_quad_scale);
+}
 uint32_t gta2_bloodtracks_skid(float x, float y, float z);   /* DRIFT BLOOD: a skid mark's blood colour, 0 = none */
 void gta2_carfire_note(float x, float y, float z, int big);      /* gta2_carfire.c */
 int gta2_carfire_on_car(float x, float y, float z);
 void gta2_carfire_explosion(float x, float y, float z);
+void gta2_blast_car_paint(uint32_t car, uint32_t rgba);         /* gta2_blast.c */
+void gta2_blast_tile(uint64_t frame, int bx, int by, float z);
+void gta2_blast_draw(void);
 void gta2_carfire_draw(void);
 void gta2_fx_draw(void);
 
@@ -1813,15 +1883,8 @@ static void mod_fx_detect(gtex *t, const gvert *q, int n, uint32_t flags, uint32
     int sp = tex_sprite(t);
     if (sp < 0)
         return;
-    if (sp >= 1048 && sp <= 1053 && (flags & 0x8000u) && wr_mem_valid(verts + 0x80, 0x20u * (uint32_t)n)) {
-        float x = 0, y = 0, z = 0;
-        for (int i = 0; i < n; i++) {
-            x += rdf(verts + 0x80u + 0x20u * (uint32_t)i);
-            y += rdf(verts + 0x84u + 0x20u * (uint32_t)i);
-            z += rdf(verts + 0x88u + 0x20u * (uint32_t)i);
-        }
-        gta2_bloodtracks_pool(x / (float)n, y / (float)n, z / (float)n);
-    }
+    if (sp >= 1048 && sp <= 1053 && (flags & 0x8000u) && wr_mem_valid(verts + 0x80, 0x20u * (uint32_t)n))
+        pool_report(verts, n);
     if (!gbh_lighting_enhanced())
         return;
     float fx, fy, fz, fs;
@@ -2036,15 +2099,19 @@ static void draw_core(uint32_t flags, uint32_t texva, uint32_t verts, uint32_t s
         int sp = tex_sprite(t);
         if (sp >= 0) {
             drawn_add(sp, q, n, blend, (flags & 0x8000u) != 0, t);
-            if (sp >= 1048 && sp <= 1053 && (flags & 0x8000u) && wr_mem_valid(verts + 0x80, 0x20u * (uint32_t)n)) {
-                /* a blood pool on the map: a new one under a moving car starts its bloody tracks */
+            if (sp >= 1048 && sp <= 1053 && (flags & 0x8000u) && wr_mem_valid(verts + 0x80, 0x20u * (uint32_t)n))
+                pool_report(verts, n);   /* a blood pool: tyre tracks, FOOTPRINTS */
+            if ((flags & 0x8000u) && wr_mem_valid(verts + 0x80, 0x20u * (uint32_t)n) && g_gta2_object_drawing &&
+                (sprite_type(sp) == 1 ||
+                 (wr_mem_valid(g_gta2_object_drawing + 0x30, 4) && wr_rd32(g_gta2_object_drawing + 0x30) == 3))) {
+                /* a person drawn (FOOTPRINTS, gta2_footprints.c): the object's centre on the map */
                 float x = 0, y = 0, z = 0;
                 for (int i = 0; i < n; i++) {
                     x += rdf(verts + 0x80u + 0x20u * (uint32_t)i);
                     y += rdf(verts + 0x84u + 0x20u * (uint32_t)i);
                     z += rdf(verts + 0x88u + 0x20u * (uint32_t)i);
                 }
-                gta2_bloodtracks_pool(x / (float)n, y / (float)n, z / (float)n);
+                gta2_footprints_person(g_gfx.frames, g_gta2_object_drawing, x / (float)n, y / (float)n, z / (float)n);
             }
             if (sp >= 1048 && sp <= 1053 && !g_blood_rgba) {   /* a blood pool: its colour for the tyre tracks */
                 /* (maintainer 2026-12-02: the tracks looked like dirt) not the most common texel (a brown-grey
@@ -2123,6 +2190,8 @@ static void draw_core(uint32_t flags, uint32_t texva, uint32_t verts, uint32_t s
             uint32_t base = wr_rd32(obj + 0x30);
             ty = base == 2 ? 0 : base == 3 ? 1 : -1;
         }
+        if (ty == 0 && obj && t->mean && wr_mem_valid(obj + 8, 4))
+            gta2_blast_car_paint(wr_rd32(obj + 8), t->mean);   /* DEBRIS: pieces in the car's own colour */
         if ((ty == 0 || ty == 1) && !(obj && obj == shaded_obj && shaded_frame == g_gfx.frames)) {   /* cars, people */
             obj_shade(set, q, n, verts, ty == 0, lit);
             shaded_obj = obj;
@@ -2310,6 +2379,9 @@ WR_HANDLER(gbh_DrawTile)
             g_tile.w = 1.0f / rhw;
             g_tile.on = 1;
             gta2_bloodtracks_tile(g_gfx.frames, (int)floorf(wx[ix0] + 0.01f), (int)floorf(wy[iy0] + 0.01f), wz[0]);
+            /* scorch marks and debris lying on this block (gta2_blast.c): on the ground, under every sprite */
+            gta2_blast_tile(g_gfx.frames, (int)floorf(wx[ix0] + 0.01f), (int)floorf(wy[iy0] + 0.01f), wz[0]);
+            gta2_footprints_tile(g_gfx.frames, (int)floorf(wx[ix0] + 0.01f), (int)floorf(wy[iy0] + 0.01f), wz[0]);
             /* (wall AO at the walls' feet was tried here and dropped, maintainer 2026-12-03: squares on the tiles) */
             g_tile.on = 0;
         }
@@ -2431,6 +2503,102 @@ void gbh_map_sprite(void *tex, float x, float y, float z, float w, float h, floa
         light_quad(q, wp, rgba);
     gvert gv[6] = { q[0], q[1], q[2], q[0], q[2], q[3] };
     emit(t->set, BLEND_ALPHA, gv, 6);
+}
+
+/* the same with the four map corners (x, y) and their texture coordinates given (DEBRIS, scorch marks: a part of an
+ * atlas, or the part of a mark over one block); additive 1 = added (a glow), else alpha blended */
+void gbh_map_quad(void *tex, const float xy[4][2], float z, const float uv[4][2], uint32_t rgba, int lit, int additive)
+{
+    wr_vk_texture *t = tex;
+    if (g_mod_r || !t || (!g_tile.on && g_fit_ok <= 0) || !pipes_init())
+        return;
+    gvert q[4];
+    float wp[4][3];
+    for (int i = 0; i < 4; i++) {
+        memset(&q[i], 0, sizeof q[i]);
+        if (g_tile.on) {   /* on the tile just drawn (gta2_blast_tile): exactly its projection */
+            q[i].x = g_tile.ox + g_tile.kx * xy[i][0];
+            q[i].y = g_tile.oy + g_tile.ky * xy[i][1];
+            q[i].w = g_tile.w;
+        } else if (!map_to_screen(xy[i][0], xy[i][1], z, &q[i]))
+            return;
+        q[i].u = uv[i][0];
+        q[i].v = uv[i][1];
+        q[i].rgba = rgba;
+        memset(q[i].l, 0xFF, sizeof q[i].l);
+        wp[i][0] = xy[i][0];
+        wp[i][1] = xy[i][1];
+        wp[i][2] = z;
+    }
+    if (lit)
+        light_quad(q, wp, rgba);
+    gvert gv[6] = { q[0], q[1], q[2], q[0], q[2], q[3] };
+    emit(t->set, additive ? BLEND_ADD : BLEND_ALPHA, gv, 6);
+}
+
+/* FOG layer (Android #17: THICK fog doubled a phone's power): the wisps cover the screen about a dozen times over,
+ * so they are drawn into a smaller picture (1 / GTA2_FOG_DIV of the size each way, default 2: a quarter of the
+ * pixels) and that is laid over the game picture once, filtered. The wisps are blurry: no visible difference.
+ * 0 = no layer (a renderer mod, no target): draw straight onto the picture. */
+static wr_vk_target *g_fog_t;
+int gbh_fog_layer_begin(void)
+{
+    static int div = -1;
+    if (div < 0) {
+        const char *e = getenv("GTA2_FOG_DIV");
+        div = e && *e ? atoi(e) : 2;
+        if (div > 8)
+            div = 8;
+        wr_log("[FOG] layer: 1/%d of the picture each way%s", div, div <= 1 ? " (off: straight onto the picture)" : "");
+    }
+    if (div <= 1 || g_mod_r || !g_gfx.cmd || !g_gfx.target || !g_gfx.in_target || !pipes_init())
+        return 0;
+    uint32_t w = (g_gfx.tw + (uint32_t)div - 1) / (uint32_t)div, h = (g_gfx.th + (uint32_t)div - 1) / (uint32_t)div;
+    static uint32_t fw, fh;
+    if (!g_fog_t || fw != w || fh != h) {
+        if (g_fog_t)
+            wr_vk_target_destroy(g_fog_t);
+        g_fog_t = wr_vk_target_create(w, h, g_gfx.linear);
+        fw = w;
+        fh = h;
+        if (!g_fog_t) {
+            WR_ONCE("[FOG] layer target failed - straight onto the picture");
+            return 0;
+        }
+    }
+    gbh_flush();
+    wr_vk_target_end();
+    wr_vk_target_begin(g_fog_t, 1, NULL);   /* cleared to 0, 0, 0, 0 */
+    g_layer_w = w;
+    g_layer_h = h;
+    return 1;   /* g_gfx.in_target stays 1: emit() draws into the open layer */
+}
+
+void gbh_fog_layer_end(void)
+{
+    if (!g_layer_w)
+        return;
+    gbh_flush();
+    wr_vk_target_end();
+    g_layer_w = g_layer_h = 0;
+    g_gfx.in_target = 0;
+    if (!gfx_begin_drawing())   /* the game picture's pass again (load) */
+        return;
+    float w = (float)g_gfx.w, h = (float)g_gfx.h;
+    gvert q[4];
+    memset(q, 0, sizeof q);
+    const float px[4] = { 0, w, w, 0 }, py[4] = { 0, 0, h, h }, u[4] = { 0, 1, 1, 0 }, v[4] = { 0, 0, 1, 1 };
+    for (int i = 0; i < 4; i++) {
+        q[i].x = px[i] - 0.5f;   /* the picture's edges (D3D pixel centres at integers) */
+        q[i].y = py[i] - 0.5f;
+        q[i].w = 1;
+        q[i].u = u[i];
+        q[i].v = v[i];
+        q[i].rgba = 0xFFFFFFFFu;
+        memset(q[i].l, 0xFF, sizeof q[i].l);
+    }
+    gvert gv[6] = { q[0], q[1], q[2], q[0], q[2], q[3] };
+    emit(g_fog_t->set, BLEND_PREMUL, gv, 6);
 }
 
 /* FOG: a thin veil over the whole game screen (rgba: R in the low byte, alpha = thickness) */

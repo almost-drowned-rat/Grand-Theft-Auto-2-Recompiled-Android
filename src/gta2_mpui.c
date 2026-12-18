@@ -290,8 +290,9 @@ static void panel(float x, float y, float w, float h)
  * linear filter makes it smooth again) */
 #define BG_W 160
 #define BG_H 120
-typedef struct { char name[24]; void *atlas; int tried; } bgpic;
-static bgpic g_bg[6];
+typedef struct { char name[24]; void *atlas; int tried; float aspect; } bgpic;   /* aspect: the light form's w / h */
+#define BG_N 16   /* (was 6: the RECOMP OPTIONS' tabs filled it, MODS and CHEATS stayed black, 2026-12-18) */
+static bgpic g_bg[BG_N];
 
 static uint32_t *tga_load(const char *guest, int *w, int *h)
 {
@@ -333,7 +334,51 @@ static uint32_t *tga_load(const char *guest, int *w, int *h)
     return img;
 }
 
-static void *bg_make(const char *name)
+/* the RECOMP OPTIONS' form (maintainer 2026-12-18): the whole picture, uncut, 240 lines high, a little darker; its
+ * width / height to *aspect */
+static void *bg_make_whole(const char *name, float *aspect)
+{
+    char guest[64];
+    snprintf(guest, sizeof guest, "data\\frontend\\%s.tga", name);
+    int iw = 0, ih = 0;
+    uint32_t *src = tga_load(guest, &iw, &ih);
+    if (!src || iw <= 0 || ih <= 0) {
+        free(src);
+        return NULL;
+    }
+    int oh = ih < 240 ? ih : 240, ow = (int)((float)iw * (float)oh / (float)ih + 0.5f);
+    if (ow < 1)
+        ow = 1;
+    uint32_t *out = malloc((size_t)ow * (size_t)oh * 4);
+    if (!out) {
+        free(src);
+        return NULL;
+    }
+    for (int y = 0; y < oh; y++)
+        for (int x = 0; x < ow; x++) {   /* box average of the source pixels under this one */
+            int x0 = x * iw / ow, x1 = (x + 1) * iw / ow, y0 = y * ih / oh, y1 = (y + 1) * ih / oh;
+            if (x1 <= x0) x1 = x0 + 1;
+            if (y1 <= y0) y1 = y0 + 1;
+            float r = 0, g = 0, b = 0;
+            int n = 0;
+            for (int yy = y0; yy < y1 && yy < ih; yy++)
+                for (int xx = x0; xx < x1 && xx < iw; xx++, n++) {
+                    uint32_t c = src[(size_t)yy * iw + xx];
+                    r += c & 255, g += c >> 8 & 255, b += c >> 16 & 255;
+                }
+            n = n ? n : 1;
+            uint32_t R = (uint32_t)(r / n * 0.55f), G = (uint32_t)(g / n * 0.55f), B = (uint32_t)(b / n * 0.55f);
+            out[(size_t)y * ow + x] = 0xFF000000u | B << 16 | G << 8 | R;
+        }
+    free(src);
+    void *a = gbh_port_atlas_create(out, (uint32_t)ow, (uint32_t)oh);
+    free(out);
+    *aspect = (float)iw / (float)ih;
+    return a;
+}
+
+/* light: only the small size's own softness, brighter; else the MULTIPLAYER screens' strong blur */
+static void *bg_make(const char *name, int light)
 {
     char guest[64];
     snprintf(guest, sizeof guest, "data\\frontend\\%s.tga", name);
@@ -363,7 +408,7 @@ static void *bg_make(const char *name)
         }
     free(src);
     static float tmp[BG_H][BG_W][3];
-    for (int pass = 0; pass < 3; pass++) {   /* box blur, radius 2, three times (about a Gaussian) */
+    for (int pass = 0; pass < (light ? 0 : 3); pass++) {   /* box blur, radius 2, three times (about a Gaussian) */
         for (int y = 0; y < BG_H; y++)
             for (int x = 0; x < BG_W; x++)
                 for (int k = 0; k < 3; k++) {
@@ -384,10 +429,11 @@ static void *bg_make(const char *name)
     uint32_t *out = malloc(BG_W * BG_H * 4);
     if (!out)
         return NULL;
+    float dim = light ? 0.55f : 0.32f;
     for (int y = 0; y < BG_H; y++)
         for (int x = 0; x < BG_W; x++) {
-            uint32_t r = (uint32_t)(acc[y][x][0] * 0.32f), g = (uint32_t)(acc[y][x][1] * 0.32f),
-                     b = (uint32_t)(acc[y][x][2] * 0.32f);
+            uint32_t r = (uint32_t)(acc[y][x][0] * dim), g = (uint32_t)(acc[y][x][1] * dim),
+                     b = (uint32_t)(acc[y][x][2] * dim);
             out[y * BG_W + x] = 0xFF000000u | b << 16 | g << 8 | r;
         }
     void *a = gbh_port_atlas_create(out, BG_W, BG_H);
@@ -395,27 +441,60 @@ static void *bg_make(const char *name)
     return a;
 }
 
-static void background(const char *name)
+static void background(const char *name);
+
+/* OPTIONS STYLE MODERN (maintainer 2026-12-18): the MULTIPLAYER screens' blurred, darkened picture of the game's own
+ * frontend art (data\frontend\<name>.tga from the player's files) behind the RECOMP OPTIONS, W x H at (0, 0) */
+static void background_at(const char *name, float W, float H, int light);
+void gta2_mpui_background(const char *name, float W, float H) { background_at(name, W, H, 1); }
+/* less zoomed (CONTROLS, maintainer 2026-12-18): the whole picture showing about three quarters of its height, the
+ * strongly blurred form fills the sides */
+void gta2_mpui_background_wide(const char *name, float W, float H) { background_at(name, W, H, 2); }
+
+static void background(const char *name) { background_at(name, SW, SH, 0); }
+
+static void background_at(const char *name, float W, float H, int light)
 {
+    if (light == 2)
+        background_at(name, W, H, 0);   /* the sides: the MULTIPLAYER screens' strong blur */
     bgpic *p = NULL;
-    for (int i = 0; i < 6 && !p; i++)
-        if (!strcmp(g_bg[i].name, name))
+    char key[24];   /* each form a picture of its own: "~" light, "=" whole */
+    snprintf(key, sizeof key, "%s%s", light == 2 ? "=" : light ? "~" : "", name);
+    for (int i = 0; i < BG_N && !p; i++)
+        if (!strcmp(g_bg[i].name, key))
             p = &g_bg[i];
-    for (int i = 0; i < 6 && !p; i++)
+    for (int i = 0; i < BG_N && !p; i++)
         if (!g_bg[i].name[0]) {
             p = &g_bg[i];
-            SDL_strlcpy(p->name, name, sizeof p->name);
+            SDL_strlcpy(p->name, key, sizeof p->name);
         }
     if (p && !p->atlas && !p->tried) {
         p->tried = 1;
-        p->atlas = bg_make(name);
+        p->atlas = light == 2 ? bg_make_whole(name, &p->aspect) : bg_make(name, light);
+    }
+    if (light == 2) {
+        if (p && p->atlas && p->aspect > 0) {
+            float dh = H / 0.75f, dw = dh * p->aspect;
+            if (dw > W)   /* a wide picture: as wide as the screen */
+                dw = W, dh = W / p->aspect;
+            gbh_port_atlas_quad(p->atlas, (W - dw) / 2, (H - dh) / 2, dw, dh, 0, 0, 1, 1, 0xFFFFFFFFu, 0);
+        }
+        return;
     }
     /* one pixel past every edge: at most window sizes the screen's edge falls inside a pixel, and the game's own
      * brighter frontend picture showed through there (a thin line down one side, maintainer 2026-12-05) */
-    gbh_port_rect(-1, -1, SW + 2, SH + 2, 0xFF000000u);
-    if (p && p->atlas)
-        gbh_port_atlas_quad(p->atlas, -1, -1, SW + 2, SH + 2, 0.5f / BG_W, 0.5f / BG_H, 1 - 0.5f / BG_W, 1 - 0.5f / BG_H,
-                            0xFFFFFFFFu, 0);
+    gbh_port_rect(-1, -1, W + 2, H + 2, 0xFF000000u);
+    if (p && p->atlas) {   /* cover: the picture's 4:3 cut to the screen's shape */
+        float u0 = 0.5f / BG_W, v0 = 0.5f / BG_H, u1 = 1 - u0, v1 = 1 - v0, a = W / H / (SW / SH);
+        if (a > 1.0f) {
+            float k = (v1 - v0) * (1 - 1 / a) / 2;
+            v0 += k, v1 -= k;
+        } else if (a < 1.0f) {
+            float k = (u1 - u0) * (1 - a) / 2;
+            u0 += k, u1 -= k;
+        }
+        gbh_port_atlas_quad(p->atlas, -1, -1, W + 2, H + 2, u0, v0, u1, v1, 0xFFFFFFFFu, 0);
+    }
 }
 
 /* the map of an area (as the minimap makes it), 256 x 256; made once the choice rests a moment */

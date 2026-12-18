@@ -236,3 +236,8 @@ F = 2 while driving straight and turning. The expected pattern is the error chan
 - Port (MANUAL CAMERA on, single player): the wrapper of `sub_0041EBF0` puts *x / *y / *z back (no lead, no speed
   zoom) for the player's cameras (player+0x90 / +0x208); cam+0x40 = 5.0 every frame (the game's own peak in play
   was 5.76; the maintainer kept 5.0). GTA2_CAM_LOG=1 logs the speed raise peak.
+- CAR CAMERA (issues #25 / #30, 2026-12-18): the lead is its own setting now, for MANUAL CAMERA on or off.
+  ORIGINAL keeps the game's x / y; CENTRED puts them back (as above); LOOK-AHEAD puts them back and adds our own lead:
+  the direction of the game's lead vector (its velocity heading), the length a share (SHORT / MEDIUM / FAR = 0.35 /
+  0.5 / 0.65) of the view's half size E = (7 + z) / zoom / 2 (x times the aspect) by the speed raise (0 at 1.5, full
+  from 4.5), smoothed over 0.6 s. A network game always ORIGINAL. MANUAL CAMERA keeps only the height / speed zoom.

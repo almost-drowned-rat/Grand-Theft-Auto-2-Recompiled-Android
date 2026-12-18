@@ -11,9 +11,10 @@ Keys kept in English (credits, vehicle names) must be unchanged.
 """
 import json
 import re
+import os
 import sys
 
-sys.path.insert(0, __file__.rsplit("/", 1)[0])
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # also a Windows path (python -I)
 import gxt  # noqa: E402
 
 KEEP_ENGLISH = re.compile(r"^credits$")   # vehicle names: per language (maintainer's choice)

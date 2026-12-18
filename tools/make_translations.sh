@@ -26,9 +26,10 @@ P
     python3 -I "$here/tr_check.py" "$work/en.json" "$work/$lang.json" $uni > /dev/null
     python3 -I "$here/gxt.py" build "$work/$lang.json" "$letter" "$tmp/data/$letter.gxt" --like "$data/e.gxt" $uni
     if [ -n "$uni" ]; then   # the glyphs the game font lacks (src/gta2_text.c)
-        case $lang in ja) face=JP ;; zh) face=SC ;; *) face=LATIN ;; esac
+        case $lang in ja) face=JP ;; zh) face=SC ;; ko) face=KR ;; *) face=LATIN ;; esac
         mkdir -p "$tmp/data/fonts"
         python3 -I "$here/make_font.py" "$work/$lang.json" "$tmp/data/fonts/$letter.otf" --face $face
+        cp "$here/../docs/licenses/OFL-NotoSans.txt" "$here/../docs/licenses/OFL-NotoSansCJK.txt" "$tmp/data/fonts/"   # the fonts' licence
     fi
 done
 rm -f "$out"

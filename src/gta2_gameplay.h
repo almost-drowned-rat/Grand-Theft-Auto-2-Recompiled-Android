@@ -16,6 +16,7 @@ int  gta2_ped_factor(void);
 int  gta2_peds_spawn_ok(void);
 int  gta2_peds_grow(X86Ctx *ctx);   /* the ped pool ran empty: 64 more (issue #19) */
 void gta2_peds_live(X86Ctx *ctx);          /* between loop steps */
+void gta2_node_pool_tick(X86Ctx *ctx);     /* between loop steps: the 16-byte node pool never runs empty (#19) */
 extern int g_gta2_peds_pending;
 int  gta2_traffic_factor(void);
 void gta2_traffic_tick(void);            /* once per game tick */
@@ -26,6 +27,9 @@ void gta2_camera_distance_apply(void);   /* every frame (cheap): writes only on 
 extern int32_t gta2_camera_speed_raise;
 /* FIXED CAMERA (issue #6): no speed zoom, no lead, one fixed height (gta2_gameplay.c) */
 int  gta2_fixed_camera_on(void);
+/* CAR CAMERA (issues #25, #30; gta2_manual.c): OPT_CAR_CAMERA's choices; a network game is always ORIGINAL */
+enum { CAR_CAM_ORIGINAL, CAR_CAM_CENTRED, CAR_CAM_LOOKAHEAD };
+int  gta2_car_camera(void);
 int  gta2_is_player_camera(uint32_t cam);
 void gta2_fixed_camera_apply(void);      /* every frame */
 float gta2_shadow_scale(void);           /* issue #9: the sprites' shadow offset under MANUAL CAMERA, 1.0 = original */

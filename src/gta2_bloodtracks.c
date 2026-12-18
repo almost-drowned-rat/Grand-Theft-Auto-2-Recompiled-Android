@@ -63,7 +63,7 @@ static uint32_t g_track_next = 1;
 
 /* the blood pools seen (map position): a new one under a moving car = a person run over */
 #define NPOOL 128
-typedef struct pool { float x, y, z; uint32_t seen, born; int cars; } pool;   /* born: first seen; cars: tracks taken from it */
+typedef struct pool { float x, y, z; uint32_t seen, born; int cars; float r; } pool;   /* born: first seen; cars: tracks taken from it; r: drawn radius */
 static pool g_pool[NPOOL];
 static int g_npool;
 /* each car's position a frame ago (index in the car pool): moving or not */
@@ -175,7 +175,7 @@ static int car_index(uint32_t cars, uint32_t c)
 }
 
 static int g_count_painting(void);
-static void start_painter(uint32_t car, const car_pose *p, float hx, float hy, float hz, float fresh)
+static void start_painter(uint32_t car, const car_pose *p, float hx, float hy, float hz, float hr, float fresh)
 {
     painter *t = NULL;
     for (int i = 0; i < NPAINT; i++) {
@@ -212,9 +212,17 @@ static void start_painter(uint32_t car, const car_pose *p, float hx, float hy, f
     t->len = (0.35f + 0.65f * fresh) * (lc ? tlen[lc] * (0.85f + 0.3f * rnd01()) : LEN_MIN + (6.5f - LEN_MIN) * rnd01());
     t->track_base = g_track_next;
     g_track_next += 4;
+    (void)hr;
     for (int i = 0; i < 4; i++) {
-        /* each wheel's track starts at the pool, at its own side; the first strip runs from there to the wheel */
-        float side = (i & 1 ? 0.75f : -0.75f) * p->half_w;
+        /* each wheel's track starts level with the pool ON ITS OWN WHEEL'S LINE (maintainer 2026-12-18: they must not run
+         * together into a V): the two sides run parallel from the start; the side that went through the
+         * pool starts in the blood. Was: both near the pool's centre (3/4 of the half width), spreading out to the
+         * wheels - a V, and a gap beside a small pool. */
+        float wx0, wy0;
+        wheel_at(p, i, &wx0, &wy0);
+        float lw = (wx0 - p->cx) * p->sx + (wy0 - p->cy) * p->sy;   /* the wheel's line, across the car */
+        float lp = (hx - p->cx) * p->sx + (hy - p->cy) * p->sy;     /* the pool's centre, across */
+        float side = lw - lp;
         t->last[i][0] = hx + p->sx * side;
         t->last[i][1] = hy + p->sy * side;
         t->last[i][2] = hz;
@@ -242,15 +250,39 @@ static int g_count_painting(void)
     return n;
 }
 
-/* render/gbh.c: a blood pool sprite (1048..1053) drawn at map x, y, z (its centre) */
-void gta2_bloodtracks_pool(float x, float y, float z)
+/* FOOTPRINTS (gta2_footprints.c): how wet with blood the ground is at x, y, z - 0 dry, else the freshest pool there
+ * (1 just made .. a trace when old). r is each pool's drawn radius: a BIGGER POOL (1.6x) counts as far as it is
+ * drawn (maintainer 2026-12-18: some pools are bigger). */
+float gta2_bloodtracks_wet(float x, float y, float z)
 {
-    if (!opt_get(OPT_BLOOD_TRACKS))
+    ticks_update();   /* (by the tick's change: safe to call often; the clock runs with BLOOD TRACKS off too) */
+    float best = 0.0f;
+    for (int i = 0; i < g_npool; i++) {
+        const pool *p = &g_pool[i];
+        if (g_ticks - p->seen > 30 || fabsf(p->z - z) > 0.75f)
+            continue;   /* not drawn any more (dried up, gone), or another floor */
+        float dx = x - p->x, dy = y - p->y;
+        if (dx * dx + dy * dy > p->r * p->r)
+            continue;
+        float age = (float)(g_ticks - p->born) / 1200.0f;
+        float fresh = age > 0.8f ? 0.2f : 1.0f - age;
+        if (fresh > best)
+            best = fresh;
+    }
+    return best;
+}
+
+/* render/gbh.c: a blood pool sprite (1048..1053) drawn at map x, y, z (its centre), r its drawn radius */
+void gta2_bloodtracks_pool(float x, float y, float z, float r)
+{
+    if (!opt_get(OPT_BLOOD_TRACKS) && !opt_get(OPT_FOOTPRINTS))
         return;
+    ticks_update();
     int k = -1;
     for (int i = 0; i < g_npool; i++)
         if (fabsf(g_pool[i].x - x) < 0.2f && fabsf(g_pool[i].y - y) < 0.2f && fabsf(g_pool[i].z - z) < 0.5f) {
             g_pool[i].seen = g_ticks;
+            g_pool[i].r = r;
             k = i;
             break;
         }
@@ -260,8 +292,10 @@ void gta2_bloodtracks_pool(float x, float y, float z)
             for (int i = 1; i < NPOOL; i++)
                 if (g_pool[i].seen < g_pool[k].seen)
                     k = i;
-        g_pool[k] = (pool){ x, y, z, g_ticks, g_ticks, 0 };
+        g_pool[k] = (pool){ x, y, z, g_ticks, g_ticks, 0, r };
     }
+    if (!opt_get(OPT_BLOOD_TRACKS))
+        return;   /* FOOTPRINTS only: the pool is known, no tyre tracks */
     /* every moving car on it, each with its own tracks (a person run over by several cars: one set per car); a
      * car takes blood from one pool once (it stays on it for some frames) */
     uint32_t cars = wr_rd32(CAR_POOL_PTR);
@@ -313,7 +347,7 @@ void gta2_bloodtracks_pool(float x, float y, float z)
         if (fresh < 0.08f)
             continue;   /* nothing left to take */
         int before = g_count_painting();
-        start_painter(c, &p, x, y, z, fresh);
+        start_painter(c, &p, x, y, z, g_pool[k].r, fresh);
         if (g_count_painting() > before)
             g_pool[k].cars++;
     }

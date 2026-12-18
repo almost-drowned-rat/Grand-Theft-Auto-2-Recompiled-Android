@@ -167,10 +167,11 @@ static const struct { const char *label; int ctl, ctx, act; } k_mslot[MS_N] = {
     [MF_ATTACK] = { "ATTACK", WR_PAD_RT, CTX_FOOT, ACT_ATTACK },
     [MF_JUMP] = { "JUMP", WR_PAD_EAST, CTX_FOOT, ACT_JUMP },
     [MF_ENTER] = { "ENTER VEHICLE", WR_PAD_NORTH, CTX_FOOT, ACT_ENTER },
-    [MF_PREV] = { "PREVIOUS WEAPON", -1, CTX_FOOT, ACT_PREV },   /* the wheel on LB picks (maintainer 2026-12-05) */
+    [MF_PREV] = { "PREVIOUS WEAPON", -1, CTX_FOOT, ACT_PREV },   /* the wheel (R1) picks (maintainer 2026-12-05) */
     [MF_NEXT] = { "NEXT WEAPON", -1, CTX_FOOT, ACT_NEXT },
     [MF_SP1] = { "FART / BURP", WR_PAD_RSTICK, CTX_FOOT, ACT_SPECIAL },
-    [MF_SP2] = { "LOOK AROUND", WR_PAD_RB, CTX_FOOT, ACT_SPECIAL2 },   /* + CAMERA PAN: R1 (maintainer 2026-12-05, was L3) */
+    /* (maintainer 2026-12-18: from now on L1 the camera, R1 the weapon wheel - MODERN and MODERN 2) */
+    [MF_SP2] = { "LOOK AROUND", WR_PAD_LB, CTX_FOOT, ACT_SPECIAL2 },   /* + CAMERA PAN: L1 (was R1, before that L3) */
     [MF_SP3] = { "SPECIAL 3 (UNUSED)", -1, CTX_FOOT, ACT_STATUS },
     /* MODERN in a car since 2026-12-03 (maintainer; issues #12, #14, PR #7): R2 gas, L2 brake (analogue), A handbrake,
      * the right stick fires, the d-pad's left / right the radio, X the camera */
@@ -179,10 +180,10 @@ static const struct { const char *label; int ctl, ctx, act; } k_mslot[MS_N] = {
     [MC_HB] = { "HANDBRAKE", WR_PAD_SOUTH, CTX_CAR, ACT_JUMP },
     [MC_ATTACK] = { "ATTACK", CTL_RS_ANY, CTX_CAR, ACT_ATTACK },
     [MC_EXIT] = { "EXIT VEHICLE", WR_PAD_NORTH, CTX_CAR, ACT_ENTER },
-    [MC_PREV] = { "PREVIOUS WEAPON", -1, CTX_CAR, ACT_PREV },   /* in a car as on foot: L1 the wheel only (12-05) */
-    [MC_NEXT] = { "NEXT WEAPON", -1, CTX_CAR, ACT_NEXT },   /* R1 is CAMERA PAN */
+    [MC_PREV] = { "PREVIOUS WEAPON", -1, CTX_CAR, ACT_PREV },   /* in a car as on foot: R1 the wheel only (12-18) */
+    [MC_NEXT] = { "NEXT WEAPON", -1, CTX_CAR, ACT_NEXT },   /* L1 is CAMERA PAN */
     [MC_SP1] = { "HORN / SIREN", WR_PAD_RSTICK, CTX_CAR, ACT_SPECIAL },
-    [MC_SP2] = { "LOOK AROUND", WR_PAD_RB, CTX_CAR, ACT_SPECIAL2 },
+    [MC_SP2] = { "LOOK AROUND", WR_PAD_LB, CTX_CAR, ACT_SPECIAL2 },
     [MC_SP3] = { "SPECIAL 3 (UNUSED)", -1, CTX_CAR, ACT_STATUS },
     [MK_CAMERA] = { "CAMERA ON FOOT", -1, CTX_FOOT, ACT_CAMERA },   /* L2 is ZOOM TO FACTOR (maintainer 2026-12-05) */
     [MK_ZIN] = { "ZOOM IN", -1, CTX_FOOT | CTX_CAR, ACT_ZOOM_IN },
@@ -198,10 +199,10 @@ static const struct { const char *label; int ctl, ctx, act; } k_mslot[MS_N] = {
     [MC_STEER_LEFT] = { "STEER LEFT", WR_PAD_LEFT_STICK_LEFT, CTX_CAR, ACT_LEFT },
     [MC_STEER_RIGHT] = { "STEER RIGHT", WR_PAD_LEFT_STICK_RIGHT, CTX_CAR, ACT_RIGHT },
     [MK_MAP] = { "OPEN MAP", WR_PAD_BACK, CTX_FOOT | CTX_CAR, ACT_MAP },
-    /* WEAPON WHEEL on LB with PREVIOUS WEAPON (maintainer 2026-12-05, MODERN and MODERN 2): tap = previous, hold = the
+    /* WEAPON WHEEL on RB (since 2026-12-18; was LB) with PREVIOUS WEAPON (MODERN 2 in a car): tap = previous, hold = the
      * wheel (gta2_wheel.c) - any button both are on works so */
-    [MF_WHEEL] = { "WEAPON WHEEL", WR_PAD_LB, CTX_FOOT, ACT_WHEEL },
-    [MC_WHEEL] = { "WEAPON WHEEL", WR_PAD_LB, CTX_CAR, ACT_WHEEL },
+    [MF_WHEEL] = { "WEAPON WHEEL", WR_PAD_RB, CTX_FOOT, ACT_WHEEL },   /* R1 since 2026-12-18 (was L1) */
+    [MC_WHEEL] = { "WEAPON WHEEL", WR_PAD_RB, CTX_CAR, ACT_WHEEL },
     [MF_IZOOM] = { "ZOOM TO FACTOR ON FOOT", WR_PAD_LT, CTX_FOOT, ACT_IZOOM },
     [MC_IZOOM] = { "ZOOM TO FACTOR IN A CAR", WR_PAD_WEST, CTX_CAR, ACT_IZOOM },   /* MODERN: L2 brakes in a car */
     [MC_RWHEEL] = { "RADIO WHEEL", WR_PAD_LSTICK, CTX_CAR, ACT_RWHEEL },
@@ -224,8 +225,8 @@ static int ctl2_default(int i)
 static int is_walk_slot(int i) { return i >= MF_WALK_UP && i <= MF_WALK_RIGHT; }
 
 /* MODERN 2 (maintainer 2026-12-05, his own mapping, the Android default). On foot as MODERN, but L2 = ZOOM TO FACTOR (no
- * CAMERA ON FOOT). In a car: A gas, X brake / reverse, B handbrake, R2 fires, Y out, L1 tap = previous weapon / hold =
- * the wheel, R1 LOOK AROUND / CAMERA PAN, L3 RADIO NEXT, R3 horn, L2 ZOOM TO FACTOR, stick + d-pad steer; no CAMERA IN A
+ * CAMERA ON FOOT). In a car: A gas, X brake / reverse, B handbrake, R2 fires, Y out, R1 tap = previous weapon / hold =
+ * the wheel, L1 LOOK AROUND / CAMERA PAN (swapped 2026-12-18), L3 RADIO NEXT, R3 horn, L2 ZOOM TO FACTOR, stick + d-pad steer; no CAMERA IN A
  * CAR, ZOOM IN / OUT, RADIO PREVIOUS, SPECIAL 3. col 0 / 1 = first / second binding */
 static int modern2_ctl(int col, int i)
 {
@@ -236,7 +237,7 @@ static int modern2_ctl(int col, int i)
     case MC_BRAKE: return col ? -1 : WR_PAD_WEST;
     case MC_HB: return col ? -1 : WR_PAD_EAST;
     case MC_ATTACK: return col ? -1 : WR_PAD_RT;
-    case MC_PREV: return col ? -1 : WR_PAD_LB;   /* with the wheel: tap / hold */
+    case MC_PREV: return col ? -1 : WR_PAD_RB;   /* with the wheel: tap / hold (R1 since 2026-12-18) */
     case MC_SP3: return -1;
     case MK_ZIN: return -1;
     case MK_ZOUT: return -1;
@@ -1262,8 +1263,15 @@ void gta2_camera_keys(void)
         uint8_t key = key_of(act);
         int down = (key && (kb[key] & 0x80)) || (SCHEME_SLOTS() && slot_down(cs)) ||
                    (kb_custom() && kdown(kb, cs));   /* KEYBOARD CUSTOM */
-        if (down && !was[k])
+        if (down && !was[k]) {
             c = act == ACT_ZOOM_IN ? (c + n - 1) % n : (c + 1) % n;
+            /* issue #29: with INSTANT ZOOM on the camera shows only its factor, so these buttons stepped an unseen
+             * distance and seemed dead until a restart - a camera button ends INSTANT ZOOM first */
+            if (g_izoom) {
+                g_izoom = 0;
+                wr_log("zoom to factor: off (camera button)");
+            }
+        }
         was[k] = down;
     }
     if (c != opt_get(id))

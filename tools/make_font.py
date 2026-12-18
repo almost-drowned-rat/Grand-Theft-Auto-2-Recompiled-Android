@@ -2,24 +2,25 @@
 """The glyphs a translation needs that the game's sprite fonts lack (Polish letters, Cyrillic, CJK ...),
 cut from Noto Sans CJK Bold (SIL OFL 1.1; Latin, Cyrillic, Japanese and Chinese in one family) into a small
 font for the translations pak (data/fonts/<letter>.otf, read by src/gta2_text.c). Polish and Russian use
-Noto Sans Bold (Latin Extended, Cyrillic; Noto CJK lacks the Polish ogonek letters), Japanese / Chinese the
-CJK family's JP / SC face. Both SIL OFL 1.1.
+Noto Sans Bold (Latin Extended, Cyrillic; Noto CJK lacks the Polish ogonek letters), Japanese / Chinese / Korean the
+CJK family's JP / SC / KR face. Both SIL OFL 1.1.
 
-  make_font.py LANG.json OUT.otf [--face JP|SC|LATIN] [--ttc PATH] [--ttf PATH]
+  make_font.py LANG.json OUT.otf [--face JP|SC|KR|LATIN] [--ttc PATH] [--ttf PATH]
 
 Characters taken: every character of the texts that tools/gxt.py would not write as a game font code, plus
 its upper / lower case form (the game upper-cases some texts) and a few common punctuation marks.
 """
 import json
+import os
 import sys
 
 from fontTools import subset
 from fontTools.ttLib import TTCollection
 
-sys.path.insert(0, __file__.rsplit("/", 1)[0])
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # also a Windows path (python -I)
 import gxt  # noqa: E402
 
-FACES = {"JP": "Noto Sans CJK JP Bold", "SC": "Noto Sans CJK SC Bold"}
+FACES = {"JP": "Noto Sans CJK JP Bold", "SC": "Noto Sans CJK SC Bold", "KR": "Noto Sans CJK KR Bold"}
 EXTRA = "。、「」『』！？：；（）・…，"
 
 

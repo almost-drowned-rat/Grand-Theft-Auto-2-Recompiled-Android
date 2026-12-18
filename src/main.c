@@ -110,7 +110,7 @@ int main(int argc, char **argv)
         wr_log("mods: %d in %s", n, mods);
     }
     gta2_translations_init();   /* GTA2-translations.pak: data\\<letter>.gxt for more languages */
-    gta2_text_init();           /* p r c n: the language's own glyphs (data\\fonts\\<letter>.otf) */
+    gta2_text_init();           /* p b t r c n k: the language's own glyphs (data\\fonts\\<letter>.otf) */
     wr_crash_init();
 
     if (!wr_mem_init())

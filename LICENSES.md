@@ -20,7 +20,8 @@
 - **The MULTIPLAYER screens' font** (`src/gta2_uifont_data.h`, made by `tools/make_ui_font.py`): Noto Sans Medium
   and Bold, cut to Latin-1, SIL Open Font License 1.1 (`docs/licenses/OFL-NotoSans.txt`).
 - **The translations pack** (`GTA2-translations.pak`): the translated texts by this project; the fonts in it are
-  Noto Sans and Noto Sans CJK (SIL Open Font License 1.1).
+  Noto Sans and Noto Sans CJK (SIL Open Font License 1.1; `docs/licenses/OFL-NotoSans.txt`,
+  `docs/licenses/OFL-NotoSansCJK.txt`, both also in the pack under `data/fonts/`).
 
 No game data and no code of the game are part of this repository or its releases. Grand Theft Auto and GTA are
 trademarks of Take-Two Interactive Software.

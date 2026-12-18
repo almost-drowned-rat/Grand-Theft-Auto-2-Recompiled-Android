@@ -188,6 +188,44 @@ void gbh_bloom_world(float split, float dark)
     pass(cmd, NULL, g_add, g_a->set, &p, g_gfx.tw, g_gfx.th);
 }
 
+/* PAUSE BACKGROUND BLURRED (maintainer 2026-12-18: the game blurred behind the menu): the picture drawn so far, blurred
+ * in place - shrunk to a quarter (4 taps each), blurred three rounds (wider each time), laid back over the whole picture
+ * (rgb, no blend; the quarter's bilinear upscale smooths it further). The picture's pass is ended and opened again. */
+void gbh_blur_scene(void)
+{
+    VkCommandBuffer cmd = g_gfx.cmd;
+    if (!cmd || !g_gfx.target || !g_gfx.in_target || !bloom_init() || !bloom_targets())
+        return;
+    gbh_flush();
+    wr_vk_target_end();
+    g_gfx.in_target = 0;
+    bloom_pc p;
+    memset(&p, 0, sizeof p);
+    p.p0[0] = 1.0f / (float)g_gfx.tw;   /* shrink: the bright pass with no threshold = a plain 4-tap average */
+    p.p0[1] = 1.0f / (float)g_gfx.th;
+    p.p0[2] = 0;
+    p.p0[3] = -1.0f;
+    p.p1[3] = 0.001f;
+    pass(cmd, g_a, g_copy, g_gfx.target->set, &p, g_bw, g_bh);
+    p.p0[0] = 1.0f / (float)g_bw;
+    p.p0[1] = 1.0f / (float)g_bh;
+    p.p0[2] = 1;
+    p.p0[3] = 0;
+    p.p1[3] = 0;
+    for (int r = 0; r < 3; r++) {
+        float s = 1.0f + 0.75f * (float)r;
+        p.p1[0] = s; p.p1[1] = 0;
+        pass(cmd, g_b, g_copy, g_a->set, &p, g_bw, g_bh);
+        p.p1[0] = 0; p.p1[1] = s;
+        pass(cmd, g_a, g_copy, g_b->set, &p, g_bw, g_bh);
+    }
+    if (!gfx_begin_drawing())
+        return;
+    memset(&p, 0, sizeof p);
+    p.p0[2] = 3;   /* a plain copy, over the picture */
+    pass(cmd, NULL, g_copy, g_a->set, &p, g_gfx.tw, g_gfx.th);
+}
+
 /* ENHANCED LIGHTING heat haze (gbh.c gbh_haze): the world's picture so far, copied full size, for the haze to sample
  * with a wobble; NULL = none. The game picture's pass is ended for the copy and opened again (load). */
 VkDescriptorSet gbh_scene_copy(void)

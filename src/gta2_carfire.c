@@ -18,6 +18,8 @@
 int gta2_car_pose(uint32_t c, float o[7]);   /* gta2_bloodtracks.c: centre xyz, forward xy, half length, half width */
 void gbh_puff(float x, float y, float z, float size, float rot, uint32_t rgba);   /* render/gbh.c */
 void gta2_fx_embers(float x, float y, float z, int n, int big);                    /* gta2_fx.c */
+void gta2_blast_note(float x, float y, float z);                                   /* gta2_blast.c */
+void gta2_blast_car(uint32_t car, const float o[7]);
 
 #define TICK_PTR 0x005E5BF8u       /* u16, +1 per game tick, 30 per second */
 #define CAR_POOL_PTR 0x005E4CA0u   /* +4 active list head, link car+0x4C, +8 the 306 cars x 0xBC */
@@ -34,6 +36,8 @@ static int g_nnote;
 typedef struct carfire {
     uint16_t burn, miss;
     uint8_t smoke;                 /* this stage smokes (chance, per stage) */
+    uint8_t wreck;                 /* the car was a wreck last frame (DEBRIS: the moment it blows up) */
+    uint32_t car;                  /* the car seen in this slot (a slot reused by a new car starts over) */
     int8_t stage;                  /* 0 light (small flames), 1 big, -1 not yet decided */
     uint16_t stage_frames;         /* frames the flames have looked like the other stage */
     float lx, ly;                  /* the flames' centre on the car (along, across) */
@@ -102,6 +106,7 @@ void gta2_carfire_note(float x, float y, float z, int big)
 
 void gta2_carfire_explosion(float x, float y, float z)
 {
+    gta2_blast_note(x, y, z);   /* every sprite of a blast: its cloud, scorch mark, the fog pushed (gta2_blast.c) */
     for (int i = 0; i < g_nexpl; i++)
         if (fabsf(g_expl[i].x - x) < 1.0f && fabsf(g_expl[i].y - y) < 1.0f) {
             g_expl[i].tick = g_ticks;
@@ -189,6 +194,18 @@ void gta2_carfire_draw(void)
             if (!gta2_car_pose(c, o)) {
                 f->burn = 0;
                 continue;
+            }
+            {   /* the game's own wrecked test (docs/re/minimap.md): it just blew up -> DEBRIS (gta2_blast.c) */
+                uint32_t st = wr_rd32(c + 0x88);
+                int wreck = (int16_t)wr_rd16(c + 0x74) >= 0x7D00 || st == 5 || st == 6;
+                if (f->car != c) {
+                    f->car = c;
+                    f->wreck = (uint8_t)wreck;   /* first seen (a new level, a reused slot): not a blast */
+                } else if (wreck && !f->wreck) {
+                    f->wreck = 1;
+                    gta2_blast_car(c, o);
+                } else
+                    f->wreck = (uint8_t)wreck;
             }
             float sx = o[4], sy = -o[3], sal = 0, sac = 0;
             int k = 0, kbig = 0;

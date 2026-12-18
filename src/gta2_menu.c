@@ -80,7 +80,7 @@ enum { VP_ROOT, VP_SOUND, VP_DISPLAY, VP_PERF, VP_LANG, VP_CONTROLS, VP_CHEATS, 
        VP_QUITPROG, VP_MAPPING, VP_GAMEPLAY, VP_SHADERS, VP_SHBROWSE, VP_SHPARAMS, VP_OVERVIEW, VP_PADVIEW, VP_SOUNDTRACK,
        VP_MINIMAP, VP_MAP, VP_ANALOGUE, VP_SPRINTBAR, VP_DAYNIGHT, VP_NEWS, VP_GORE, VP_CAMERA, VP_RADIO,
        VP_MODS, VP_MOD, VP_MODRESTART, VP_SAVESLOTS, VP_OVERWRITE, VP_LOADSLOTS, VP_MP, VP_MPLOBBY,
-       VP_PROFILES, VP_PROFILE, VP_NEWGAME, VP_RENAME, VP_DELPROF, VP_PLAY, VP_WEATHER, VP_COUNT };
+       VP_PROFILES, VP_PROFILE, VP_NEWGAME, VP_RENAME, VP_DELPROF, VP_PLAY, VP_WEATHER, VP_BLAST, VP_COUNT };
 enum { L_PAGE, L_OPT, L_VOL, L_CHEAT, L_LANG, L_ACTION, L_BACK, L_DEVICE, L_BIND, L_SHON, L_SHPRESET, L_SHITEM, L_SHRES, L_SHPARAMS, L_SHPARAM, L_OVR, L_PADVIEW, L_MTSRC, L_MTMODE, L_PROFILE, L_SUBPAGE /* a page entered from a line of its own: drawn at the right edge with a ">" */,
        L_HEAD /* a heading or an empty line: not chosen, the cursor passes over it */,
        L_SAVE /* SAVE GAME (issue #6): its value is why not, if a save is refused now */,
@@ -151,14 +151,15 @@ static const mline l_display[] = {
 #endif
     { NULL, L_OPT, OPT_RENDER_RES }, { NULL, L_OPT, OPT_TEXTURE_FILTER },
     { NULL, L_OPT, OPT_FRAME_RATE }, { NULL, L_OPT, OPT_ASPECT },   /* FRAME RATE before ASPECT RATIO (maintainer 2026-11-26) */
-    { NULL, L_OPT, OPT_PAUSE_BACK },
+    { NULL, L_OPT, OPT_PAUSE_BACK }, { NULL, L_OPT, OPT_MENU_STYLE },
+    { NULL, L_OPT, OPT_OPTS_STYLE },
 };
 static const mline l_perf[] = {
     { NULL, L_OPT, OPT_VSYNC }, { NULL, L_OPT, OPT_PERF_FPS }, { NULL, L_OPT, OPT_PERF_FRAMETIME },
     { NULL, L_OPT, OPT_PERF_SPEED },
 };
 static mline l_cheats[N_CHEATS + 4];
-static mline l_controls[8];   /* built by controls_sync */
+static mline l_controls[14];   /* built by controls_sync */
 /* ENHANCEMENTS > ANALOGUE STEERING (PR #7's car steering, maintainer 2026-11-28: a switch with his choices) */
 static const mline l_analogue[] = {   /* ENHANCEMENTS > ANALOGUE (v0.9.1): steering, pedals, walking */
     { "STEERING", L_HEAD, 0 },
@@ -184,6 +185,7 @@ static const mline l_daynight[] = {
     { NULL, L_OPT, OPT_DAY_SECS }, { NULL, L_OPT, OPT_SUNSET_SECS }, { NULL, L_OPT, OPT_NIGHT_SECS },
     { NULL, L_OPT, OPT_SUNRISE_SECS },
 };
+/* (BUTTON STYLE on this page: SELECT steps it, maintainer 2026-12-18 - see gta2_menu_input) */
 static const mline l_padview[] = { { "VIEW", L_PADVIEW, 0 } };
 
 static int g_pv_car;   /* CONTROLLER LAYOUT shows IN A CAR */
@@ -225,6 +227,7 @@ static const mline l_gameplay[] = { { "LANGUAGE", L_LANG, 0 }, { "MINIMAP", L_PA
                                     { "ANALOGUE", L_PAGE, VP_ANALOGUE },   /* PR #7: steering, pedals, walking */
                                     { "CAMERA", L_PAGE, VP_CAMERA },
                                     { "GORE", L_PAGE, VP_GORE },
+                                    { "EXPLOSIONS", L_PAGE, VP_BLAST },   /* issue #30: debris, smoke, scorch (2026-12-18) */
                                     { "RADIO", L_PAGE, VP_RADIO },   /* the RADIO: TUNE KNOB / LIST, REMEMBER (2026-12-05) */
                                     { NULL, L_OPT, OPT_PEDESTRIANS }, { NULL, L_OPT, OPT_TRAFFIC },
                                     { NULL, L_OPT, OPT_LIGHTING },        /* ORIGINAL / ENHANCED (docs/re/lighting.md) */
@@ -237,24 +240,31 @@ static const mline l_gameplay[] = { { "LANGUAGE", L_LANG, 0 }, { "MINIMAP", L_PA
  * in a car (issues #17, #18; the camera buttons step the one of the moment), CAMERA PAN (PR #7: SPECIAL 2 + right stick) */
 static const mline l_camera[] = { { NULL, L_OPT, OPT_MANUAL_CAMERA }, { NULL, L_OPT, OPT_CAMERA_DISTANCE },
                                   { NULL, L_OPT, OPT_CAMERA_DISTANCE_CAR }, { NULL, L_OPT, OPT_CAMERA_SPEED },
+                                  { NULL, L_OPT, OPT_CAR_CAMERA }, { NULL, L_OPT, OPT_LOOKAHEAD },
                                   { NULL, L_OPT, OPT_ZOOM_SPEED }, { NULL, L_OPT, OPT_IZOOM },
                                   { NULL, L_OPT, OPT_IZOOM_CAR },
                                   { NULL, L_OPT, OPT_CAMERA_PAN } };
 /* ENHANCEMENTS > RADIO (maintainer 2026-12-05): hold RADIO NEXT for the car radio - turning the TUNE KNOB or a LIST;
  * REMEMBER RADIO STATION */
 static const mline l_radio[] = { { NULL, L_OPT, OPT_RADIO_STYLE }, { NULL, L_OPT, OPT_RADIO_REMEMBER },
-                                 { NULL, L_OPT, OPT_RADIO_DOUBLE } };
+                                 { NULL, L_OPT, OPT_RADIO_OFF }, { NULL, L_OPT, OPT_RADIO_DOUBLE } };
 /* ENHANCEMENTS > GORE (maintainer 2026-12-03): the bodies, the pools, the tracks - each on its own */
 /* BLOOD first: the game's own blood switch (do_blood); OFF = no blood at all, so no pools and no tracks either */
+/* ENHANCEMENTS > EXPLOSIONS (issue #30, maintainer 2026-12-18; gta2_blast.c): only pictures, the game is untouched */
+/* (maintainer 2026-12-18) in the order a blast shows them: its cloud, the smoke after it, the mark on the ground, the
+ * pieces */
+static const mline l_blast[] = { { NULL, L_OPT, OPT_BLAST_CLOUD }, { NULL, L_OPT, OPT_BLAST_SMOKE },
+                                 { NULL, L_OPT, OPT_SCORCH }, { NULL, L_OPT, OPT_DEBRIS } };
 static const mline l_gore[] = { { "BLOOD", L_CHEAT, CHEAT_BLOOD }, { NULL, L_OPT, OPT_KEEP_BODIES }, { NULL, L_OPT, OPT_BIG_POOLS },
-                                { NULL, L_OPT, OPT_MORE_BLOOD }, { NULL, L_OPT, OPT_BLOOD_TRACKS },
+                                { NULL, L_OPT, OPT_MORE_BLOOD }, { NULL, L_OPT, OPT_FOOTPRINTS },
+                                { NULL, L_OPT, OPT_BLOOD_TRACKS },
                                 { NULL, L_OPT, OPT_TRACKS_NPC }, { NULL, L_OPT, OPT_TRACKS_PLAYER }, { NULL, L_OPT, OPT_DRIFT_BLOOD }, { NULL, L_OPT, OPT_DRIFT_PLAYER },
                                 { NULL, L_OPT, OPT_TRACKS_LEN } };
 /* GAMEPLAY > MINIMAP (maintainer 2026-11-27): the radar's look, then an ON/OFF switch per element */
 static const mline l_minimap[] = {
     { NULL, L_OPT, OPT_MINIMAP }, { NULL, L_OPT, OPT_MINIMAP_SIZE }, { NULL, L_OPT, OPT_MINIMAP_ZOOM }, { NULL, L_OPT, OPT_MINIMAP_SHAPE },
     { NULL, L_OPT, OPT_MINIMAP_X }, { NULL, L_OPT, OPT_MINIMAP_Y },
-    { NULL, L_OPT, OPT_PAUSE_MAP }, { NULL, L_OPT, OPT_NAV_ARROWS }, { NULL, L_OPT, OPT_ARROW_DIST }, { NULL, L_OPT, OPT_ARROW_PLACE }, { NULL, L_OPT, OPT_TUTORIAL_ARROWS },
+    { NULL, L_OPT, OPT_PAUSE_MAP }, { NULL, L_OPT, OPT_MAP_STYLE }, { NULL, L_OPT, OPT_NAV_ARROWS }, { NULL, L_OPT, OPT_ARROW_DIST }, { NULL, L_OPT, OPT_ARROW_PLACE }, { NULL, L_OPT, OPT_TUTORIAL_ARROWS },
     { NULL, L_OPT, OPT_EXIT_ARROW }, { NULL, L_OPT, OPT_GANG_ARROW_ALPHA }, { NULL, L_OPT, OPT_GANG_MAP_ALPHA },
     { NULL, L_OPT, OPT_BLIP_MISSIONS }, { NULL, L_OPT, OPT_BLIP_PLACES }, { NULL, L_OPT, OPT_BLIP_TOKENS },
     { NULL, L_OPT, OPT_BLIP_WEAPONS }, { NULL, L_OPT, OPT_BLIP_BONUSES }, { NULL, L_OPT, OPT_BLIP_FRENZY },
@@ -350,6 +360,7 @@ static mpage g_pages[VP_COUNT] = {
     [VP_WEATHER] = { "WEATHER", VP_GAMEPLAY, l_weather, (int)(sizeof l_weather / sizeof l_weather[0]) },
     [VP_CAMERA]  = { "CAMERA", VP_GAMEPLAY, l_camera, (int)(sizeof l_camera / sizeof l_camera[0]) },
     [VP_RADIO]   = { "RADIO", VP_GAMEPLAY, l_radio, (int)(sizeof l_radio / sizeof l_radio[0]) },
+    [VP_BLAST]   = { "EXPLOSIONS", VP_GAMEPLAY, l_blast, (int)(sizeof l_blast / sizeof l_blast[0]) },
     [VP_GORE]    = { "GORE", VP_GAMEPLAY, l_gore, (int)(sizeof l_gore / sizeof l_gore[0]) },
     [VP_PADVIEW] = { "CONTROLLER LAYOUT", VP_CONTROLS, l_padview, 1 },
     [VP_OVERVIEW] = { "CONTROL OVERVIEW", VP_CONTROLS, l_overview, 0 },
@@ -396,11 +407,12 @@ static uint32_t g_strbuf;        /* guest u16 text buffer */
 /* languages: the game's own gxt files (Option\language, first letter) */
 /* + the translations pak's (p r c n: drawn by src/gta2_text.c); 'j' = the game's own kanji path, never offered
  * (it needs a kanji.dat no edition ships). Names in the game font's letters. */
-/* b = Portuguese (Brazil), t = Portuguese (Portugal) - maintainer 2026-12-04, issue #20 */
-static const char g_lang_code[] = "efgispbtrnc";
-#define N_LANG 11
+/* b = Portuguese (Brazil), t = Portuguese (Portugal) - maintainer 2026-12-04, issue #20; k = Korean 2026-12-18 */
+static const char g_lang_code[] = "efgispbtrnck";
+#define N_LANG 12
 static const char *const g_lang_name[] = { "ENGLISH", "FRANCAIS", "DEUTSCH", "ITALIANO", "ESPANOL", "POLSKI",
-                                           "PORTUGUES BR", "PORTUGUES PT", "RUSSKIJ", "NIHONGO", "ZHONGWEN" };
+                                           "PORTUGUES BR", "PORTUGUES PT", "RUSSKIJ", "NIHONGO", "ZHONGWEN",
+                                           "HANGUGEO" };
 static int g_lang_have[N_LANG], g_lang_start = -1, g_lang_sel;
 
 static uint32_t fe(void) { return wr_rd32(FE_PTR); }
@@ -948,6 +960,9 @@ static void controls_sync(void)
     l_controls[n++] = (mline){ NULL, L_OPT, OPT_CONTROL_SCHEME };   /* (ANALOGUE STEERING: ENHANCEMENTS, 2026-11-28) */
     l_controls[n++] = (mline){ NULL, L_OPT, OPT_KEY_SCHEME };
     l_controls[n++] = (mline){ NULL, L_OPT, OPT_RUMBLE };
+    l_controls[n++] = (mline){ NULL, L_OPT, OPT_RUMBLE_BLAST };   /* each kind on its own (maintainer 2026-12-18) */
+    l_controls[n++] = (mline){ NULL, L_OPT, OPT_RUMBLE_DAMAGE };
+    l_controls[n++] = (mline){ NULL, L_OPT, OPT_RUMBLE_RUNOVER };
     l_controls[n++] = (mline){ "CUSTOM MAPPING", L_PAGE, VP_MAPPING };
     l_controls[n++] = (mline){ "CONTROLLER LAYOUT", L_PAGE, VP_PADVIEW };
     l_controls[n++] = (mline){ "CONTROL OVERVIEW", L_PAGE, VP_OVERVIEW };
@@ -1034,7 +1049,10 @@ static void build_main(uint32_t f)
     mitem k[8];
     int n = 0;
     k[n++] = (mitem){ "PLAY", ACT_MAIN_PLAY };
-    k[n++] = (mitem){ "MULTIPLAYER", ACT_MAIN_MP };
+    /* MULTIPLAYER dropped (maintainer 2026-12-18: dropped, but kept): off the menu, the code kept (its pages
+     * may serve something else); dev GTA2_MP=1 shows it again */
+    if ((getenv("GTA2_MP") && *getenv("GTA2_MP") == '1') || gta2_mp_auto_pending())
+        k[n++] = (mitem){ "MULTIPLAYER", ACT_MAIN_MP };
     k[n++] = (mitem){ "RECOMP OPTIONS", PORT_PAGE };
     k[n++] = (mitem){ NULL, 0 };   /* EXIT GAME: the game's QUIT item */
     /* the lines where the port's pages have theirs (Y_FIRST, Y_STEP): PLAY and the others open in the same place
@@ -1236,6 +1254,96 @@ static void pause_close(X86Ctx *ctx, int resume)
 
 int gta2_pause_open(void) { return g_pause_open; }
 int gta2_pause_map_open(void) { return g_pause_open && g_vp == VP_MAP; }
+
+/* ---- FULL SCREEN MAP (MAP STYLE FULL SCREEN, maintainer 2026-12-18) -----------------------------------------------
+ * The whole screen is the map, the cursor stays in its middle and the map moves under it; LT / RT (Page Down / Page
+ * Up) zoom in steps, Y (Home) back to the player, A (Enter) sets or removes the waypoint; L1 (L) slides in a panel:
+ * every kind of symbol ON / OFF on this map, and the game's own progress lines. */
+static const float g_fm_levels[] = { 128.0f, 72.0f, 40.0f, 22.0f, 12.0f };   /* blocks from the middle to the top */
+#define FM_LEVELS ((int)(sizeof g_fm_levels / sizeof g_fm_levels[0]))
+static int g_fm_panel, g_fm_sel;
+/* the zoom as a level 0 .. FM_LEVELS-1 between the steps (the right stick glides, LT / RT jump a whole step) */
+static float g_fm_zl = 1.0f, g_fm_r = 72.0f, g_fm_slide;
+static float fm_level_r(float zl)   /* blocks for a level, between two steps evenly in the log */
+{
+    int i = (int)floorf(zl);
+    if (i < 0)
+        return g_fm_levels[0];
+    if (i >= FM_LEVELS - 1)
+        return g_fm_levels[FM_LEVELS - 1];
+    float f = zl - (float)i;
+    return expf(logf(g_fm_levels[i]) * (1.0f - f) + logf(g_fm_levels[i + 1]) * f);
+}
+static uint32_t g_fm_hide;   /* the kinds switched off (bit per legend line), kept while the game runs */
+static uint32_t g_fm_t;      /* the last frame drawn (wr_time_ms) */
+
+static void fullmap_input(const uint8_t *st, float vx, float vy, float dt, int enter, int up, int down, int left,
+                          int right, int home)
+{
+    static uint64_t pprev;
+    static uint8_t kprev[3];
+    uint64_t pad = wr_pad_controls(), pe = pad & ~pprev;
+    pprev = pad;
+    uint8_t k[3] = { st[0xC9], st[0xD1], st[0x26] };   /* Page Up, Page Down, L */
+    int kin = (k[0] & 0x80) && !(kprev[0] & 0x80), kout = (k[1] & 0x80) && !(kprev[1] & 0x80),
+        kpanel = (k[2] & 0x80) && !(kprev[2] & 0x80);
+    memcpy(kprev, k, sizeof kprev);
+    if ((pe >> WR_PAD_LB & 1) || kpanel) {
+        g_fm_panel = !g_fm_panel;
+        wr_wr32(FE_SOUND, g_fm_panel ? SND_SELECT : SND_BACK);
+        return;
+    }
+    if (g_fm_panel) {   /* the panel: up / down choose a kind (and ALL), A / left / right switch it */
+        int n = gta2_radar_kind_count() + 1;   /* line 0 = ALL */
+        if (up || down) {
+            g_fm_sel = (g_fm_sel + (down ? 1 : n - 1)) % n;
+            wr_wr32(FE_SOUND, down ? SND_DOWN : SND_UP);
+        }
+        if (enter || left || right) {
+            uint32_t all = (1u << (n - 1)) - 1u;
+            if (g_fm_sel == 0)
+                g_fm_hide = g_fm_hide ? 0 : all & ~1u;   /* all off keeps YOU */
+            else
+                g_fm_hide ^= 1u << (g_fm_sel - 1);
+            wr_wr32(FE_SOUND, SND_VALUE);
+        }
+        return;
+    }
+    /* LT / RT (Page Down / Up): a whole step; the right stick up / down: glides, faster the further it is pushed
+     * (maintainer 2026-12-18: "zoom via rechten stick ohne harte übergänge, schultertasten können so bleiben") */
+    int zin = (pe >> WR_PAD_RT & 1) || kin, zout = (pe >> WR_PAD_LT & 1) || kout;
+    float top = (float)(FM_LEVELS - 1);
+    if (zin && g_fm_zl < top - 0.01f)
+        g_fm_zl = fminf(floorf(g_fm_zl + 0.01f) + 1.0f, top), wr_wr32(FE_SOUND, SND_VALUE);
+    if (zout && g_fm_zl > 0.01f)
+        g_fm_zl = fmaxf(ceilf(g_fm_zl - 0.01f) - 1.0f, 0.0f), wr_wr32(FE_SOUND, SND_VALUE);
+    float rx, ry;
+    if (wr_pad_stick_right(&rx, &ry) && fabsf(ry) > 0.15f) {
+        float s = (fabsf(ry) - 0.15f) / 0.85f;
+        g_fm_zl = fminf(fmaxf(g_fm_zl - (ry > 0 ? 1.0f : -1.0f) * s * s * 2.2f * dt, 0.0f), top);   /* up = in */
+    }
+    if (home) {
+        /* Y: on the player, and near enough that the screen shows no edge of the district (maintainer 2026-12-18) */
+        gta2_radar_cursor_to_player();
+        float fit = 128.0f * fminf(1.0f, (float)g_gfx.h / fmaxf(1.0f, (float)g_gfx.w));   /* blocks to the top */
+        int lv = 0;
+        while (lv < FM_LEVELS - 1 && g_fm_levels[lv] > fit + 0.01f)
+            lv++;
+        if (g_fm_zl < (float)lv)
+            g_fm_zl = (float)lv;
+        wr_wr32(FE_SOUND, SND_SELECT);
+    }
+    /* the left stick as it is pushed (the keys / d-pad full speed); faster the further out */
+    float ax, ay;
+    if (wr_pad_stick(&ax, &ay) && ax * ax + ay * ay > 0.04f)
+        vx = ax, vy = ay;
+    static float hold;
+    hold = vx != 0 || vy != 0 ? hold + dt : 0;
+    float speed = g_fm_r * (0.9f + 1.3f * fminf(hold / 1.2f, 1.0f));   /* a screen's half height in about a second */
+    gta2_radar_cursor_move(vx * speed * dt, vy * speed * dt);
+    if (enter)
+        wr_wr32(FE_SOUND, gta2_radar_waypoint_toggle() ? SND_SELECT : SND_BACK);
+}
 
 /* After the game's own input step (it rewrites the result and the cursor). */
 void gta2_menu_after_input(void)
@@ -1512,6 +1620,100 @@ static void key_repeat(const uint8_t held[4], int *up, int *down, int *left, int
 
 /* One step of the port's menu (frontend page 12 or the pause menu). */
 static int g_clear_req;   /* Delete / Backspace / pad Square pressed this step (set by the two callers) */
+/* ---- OPTIONS STYLE MODERN (maintainer 2026-12-18)----------------------------------------------------------------
+ * The RECOMP OPTIONS on one screen: a row of tabs (the sections on RECOMP OPTIONS' own list), L1 / R1 (Page Up / Page
+ * Down) step through them; the page's lines on the left, the chosen line's choices (or a sub-page's lines) on the
+ * right. The port's own colours (the pause panel's slate and amber), the game's fonts. */
+
+/* the section a page belongs to (a page on RECOMP OPTIONS' list), VP_ROOT itself; -1 = not in the RECOMP OPTIONS */
+static int opts_top(int vp)
+{
+    for (int k = 0; vp >= 0 && k < 8; k++) {
+        if (vp == VP_ROOT)
+            return VP_ROOT;
+        if (g_pages[vp].parent == VP_ROOT)
+            return vp;
+        vp = g_pages[vp].parent;
+    }
+    return -1;
+}
+
+/* drawn in the new style: every page of the RECOMP OPTIONS but those with a picture or layout of their own */
+static int opts_modern_page(int vp)
+{
+    if (!opt_get(OPT_OPTS_STYLE) || is_confirm(vp))
+        return 0;
+    /* SHADERS in it too (maintainer 2026-12-18: R1 opened its test picture page) */
+    if (vp == VP_PADVIEW || vp == VP_SHBROWSE || vp == VP_SHPARAMS || vp == VP_OVERVIEW ||
+        vp == VP_LANG || vp == VP_MODRESTART || vp == VP_NEWS)
+        return 0;
+    return opts_top(vp) >= 0;
+}
+
+/* the tab shown as chosen: on RECOMP OPTIONS' own list the line under the cursor, else the page's section */
+static int opts_tab_now(void)
+{
+    const mpage *root = &g_pages[VP_ROOT];
+    if (g_vp == VP_ROOT)
+        return g_cur >= 0 && g_cur < root->n && root->l[g_cur].kind == L_PAGE ? root->l[g_cur].arg : -1;
+    return opts_top(g_vp);
+}
+
+/* L1 / R1: the next / previous section, on its first line (B goes back to RECOMP OPTIONS' list on that section) */
+static void opts_tab_step(int dir)
+{
+    const mpage *root = &g_pages[VP_ROOT];
+    int top = opts_tab_now(), cur = -1;
+    for (int i = 0; i < root->n; i++)
+        if (root->l[i].kind == L_PAGE && root->l[i].arg == top)
+            cur = i;
+    if (cur < 0)
+        return;
+    /* leaving with another language chosen, or a mod switched: their RESTART? first, as B does */
+    if (top == VP_GAMEPLAY && g_vp != VP_ROOT && g_lang_start >= 0 && g_lang_sel != g_lang_start) {
+        open_vpage(VP_LANG);
+        wr_wr32(FE_SOUND, SND_SELECT);
+        return;
+    }
+    if (g_vp == VP_MOD && gta2_mods_restart_pending()) {
+        open_vpage(VP_MODRESTART);
+        wr_wr32(FE_SOUND, SND_SELECT);
+        return;
+    }
+    int nx = cur;
+    do
+        nx = (nx + dir + root->n) % root->n;
+    while (root->l[nx].kind != L_PAGE && nx != cur);
+    g_vp = VP_ROOT;
+    g_cur = nx;
+    open_vpage(root->l[nx].arg);
+    wr_wr32(FE_SOUND, dir > 0 ? SND_DOWN : SND_UP);
+}
+
+/* L1 / R1 (Page Up / Page Down) pressed this step on a page of the new style: 1 when the tab changed */
+static int opts_tab_input(void)
+{
+    static uint64_t pprev;
+    static uint8_t kprev[2];
+    uint64_t pad = wr_pad_controls(), pe = pad & ~pprev;
+    pprev = pad;
+    uint8_t st[256];
+    wr_keys_dik_state(st);
+    int kl = (st[0xC9] & 0x80) && !(kprev[0] & 0x80), kr = (st[0xD1] & 0x80) && !(kprev[1] & 0x80);
+    kprev[0] = st[0xC9], kprev[1] = st[0xD1];
+    if (!opts_modern_page(g_vp) || g_name_editing || g_dn_edit)
+        return 0;
+    if ((pe >> WR_PAD_LB & 1) || kl) {
+        opts_tab_step(-1);
+        return 1;
+    }
+    if ((pe >> WR_PAD_RB & 1) || kr) {
+        opts_tab_step(1);
+        return 1;
+    }
+    return 0;
+}
+
 static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int down, int enter, int esc,
                       int defaults)
 {
@@ -1538,6 +1740,8 @@ static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int 
     }
     if (esc && g_vp == VP_MP)   /* a join still under way ends too; then back to the main menu */
         gta2_mp_back();
+    if (opts_tab_input())   /* OPTIONS STYLE MODERN: L1 / R1 change the tab */
+        return;
     const mpage *pg = &g_pages[g_vp];
     const mline *l = &pg->l[g_cur];
     /* Square / X (pad) or Delete / Backspace (keyboard) on a CUSTOM MAPPING line: on no button (maintainer 2026-12-05) */
@@ -1831,6 +2035,16 @@ int gta2_menu_input(X86Ctx *ctx)
             wr_wr8(f + FE_EDGE + 4, 1);
         kprev = k;
     }
+    {   /* CONTROLLER LAYOUT (maintainer 2026-12-18): SELECT (the pad's own Select / Back / Minus, whatever is mapped to it;
+         * on the keyboard Tab) steps BUTTON STYLE - only on this page, shown on it */
+        static int sprev;
+        int s = (int)(wr_pad_controls() >> WR_PAD_BACK & 1) || (wr_rd8(f + 8 + 0x0F) & 0x80);   /* 0x0F: DIK_TAB */
+        if (g_vp == VP_PADVIEW && s && !sprev) {
+            opt_set(OPT_BUTTON_STYLE, (opt_get(OPT_BUTTON_STYLE) + 1) % 4);
+            wr_wr32(FE_SOUND, SND_VALUE);
+        }
+        sprev = s;
+    }
     if (getenv("WR_MENU_LOG")) {
         static int n;
         uint32_t e = wr_rd32(f + FE_EDGE) | wr_rd32(f + FE_EDGE + 4);
@@ -2064,6 +2278,7 @@ static int pr_ready(void);
 static void pr_draw(int cell, float cx, float cy, float d);
 static int pr_pad_cell(int kind, int c);
 static int pad_kind(int *ps_gen);
+static int hint_device(void);
 static void draw_padview(X86Ctx *ctx, int sw, int sh, uint16_t font, uint16_t hi, uint32_t sc, uint32_t title_sc)
 {
     /* the controls' buttons (-1 / -2 / -3: the left stick, the d-pad, the right stick: their names) */
@@ -2078,23 +2293,31 @@ static void draw_padview(X86Ctx *ctx, int sw, int sh, uint16_t font, uint16_t hi
     int kind = hk == HD_PS ? PV_PAD_PS : hk == HD_NIN ? PV_PAD_NIN : PV_PAD_XBOX;
     int sk = hk == HD_KEYS ? HD_XBOX : hk;   /* the symbols' kind */
     gbh_port_rect(0, 0, (float)sw, (float)sh, 0xFF141010u);
-    float asp = 1.6f;
-    void *tex = gta2_pad_picture(kind, &asp);
-    float pw = 290.0f * fx, ph = pw / asp;
-    if (ph > 210.0f * fy)
-        ph = 210.0f * fy, pw = ph * asp;
-    float px = ((float)sw - pw) / 2, py = 232.0f * fy - ph / 2;
-    if (tex)
-        gbh_port_atlas_quad(tex, px, py, pw, ph, 0, 0, 1, 1, 0xFFFFFFFFu, 0);
     put_text(ctx, "CONTROLLER LAYOUT", (int)(40 * fx), (int)(30 * fy), hi, title_sc);
     char t[64];
     snprintf(t, sizeof t, "CONTROLLER %s", opt_choice_label(OPT_CONTROL_SCHEME, opt_get(OPT_CONTROL_SCHEME)));
     put_text(ctx, t, (int)(40 * fx), (int)(62 * fy), font, sc);
     float th = (float)text_w(ctx, "M", font, sc) * 1.1f;
     int sym = pr_ready() && th >= 4;
+    {   /* BUTTON STYLE (maintainer 2026-12-18): "[SELECT] CHANGE BUTTON STYLE: AUTO" - the pad's own Select symbol (on
+         * the keyboard: TAB); the press is read in gta2_menu_input, on this page only, whatever the mapping */
+        float y = 82.0f * fy, x = 40.0f * fx;
+        int cell = sym && hint_device() != HD_KEYS ? pr_pad_cell(sk, WR_PAD_BACK) : -1;
+        if (cell >= 0) {
+            pr_draw(cell, x + th * 0.75f, y + th / 2, th * 1.5f);
+            x += th * 1.5f + th * 0.5f;
+        } else {
+            put_text(ctx, "TAB", (int)x, (int)y, hi, sc);
+            x += (float)text_w(ctx, "TAB", font, sc) + th * 0.5f;
+        }
+        snprintf(t, sizeof t, "CHANGE BUTTON STYLE: %s", opt_choice_label(OPT_BUTTON_STYLE, opt_get(OPT_BUTTON_STYLE)));
+        put_text(ctx, t, (int)x, (int)y, font, sc);
+    }
     /* each side's labels in the order of their points top to bottom (no crossing lines), rows round the middle */
+    int ids[2][PV_N], cnt[2] = { 0, 0 };
+    float rw[2][PV_N], wmax[2] = { 0, 0 };
     for (int side = 0; side < 2; side++) {
-        int ids[PV_N], n = 0;
+        int n = 0;
         float ay[PV_N];
         for (int i = 0; i < PV_N; i++)
             if (gta2_pad_right(i) == side) {
@@ -2102,27 +2325,64 @@ static void draw_padview(X86Ctx *ctx, int sw, int sh, uint16_t font, uint16_t hi
                 gta2_pad_anchor(kind, i, &ax, &a);
                 int k = n++;
                 while (k > 0 && ay[k - 1] > a) {
-                    ay[k] = ay[k - 1], ids[k] = ids[k - 1];
+                    ay[k] = ay[k - 1], ids[side][k] = ids[side][k - 1];
                     k--;
                 }
-                ay[k] = a, ids[k] = i;
+                ay[k] = a, ids[side][k] = i;
             }
-        float step = 27.0f * fy, y0 = 232.0f * fy - step * (float)(n - 1) / 2;
-        float edge = side ? (float)sw / 2 + pw / 2 + 14.0f * fx : (float)sw / 2 - pw / 2 - 14.0f * fx;
-        for (int r = 0; r < n; r++) {
-            int id = ids[r], c = k_ctl[id];
-            float cy = y0 + step * (float)r;
+        cnt[side] = n;
+    }
+    /* the rows' widths first (maintainer 2026-12-18: long labels ran off the screen at both sides): the picture is
+     * made narrower until the wider side fits between it and the screen's edge */
+    char fns[2][PV_N][64];
+    const char *nms[2][PV_N];
+    int cells[2][PV_N];
+    float d = th * 1.5f, gap = th * 0.5f;
+    for (int side = 0; side < 2; side++)
+        for (int r = 0; r < cnt[side]; r++) {
+            int id = ids[side][r], c = k_ctl[id];
             char f[64];
             gta2_pad_function(id, g_pv_car, f, sizeof f);
             const char *fn = strstr(f, "  ");
-            fn = fn ? fn + 2 : f;
+            snprintf(fns[side][r], sizeof fns[side][r], "%s", fn ? fn + 2 : f);
             const char *nm = c == -1 ? "L-STICK" : c == -2 ? "D-PAD" : c == -3 ? "R-STICK" : NULL;
             int cell = !nm && sym ? pr_pad_cell(sk, c) : -1;
             if (!nm && cell < 0)
                 nm = wr_pad_control_name(c);
-            float d = th * 1.5f, gap = th * 0.5f;
-            float tw = (float)text_w(ctx, fn, font, sc), lw = nm ? (float)text_w(ctx, nm, font, sc) : d;
-            float w = lw + gap + tw, x = side ? edge + 6.0f * fx : edge - 6.0f * fx - w;
+            nms[side][r] = nm;
+            cells[side][r] = cell;
+            float lw = nm ? (float)text_w(ctx, nm, font, sc) : d;
+            rw[side][r] = lw + gap + (float)text_w(ctx, fns[side][r], font, sc);
+            if (rw[side][r] > wmax[side])
+                wmax[side] = rw[side][r];
+        }
+    float asp = 1.6f;
+    void *tex = gta2_pad_picture(kind, &asp);
+    float pw = 290.0f * fx, ph = pw / asp;
+    if (ph > 210.0f * fy)
+        ph = 210.0f * fy, pw = ph * asp;
+    float wide = wmax[0] > wmax[1] ? wmax[0] : wmax[1];
+    float room = (float)sw - 2.0f * (12.0f * fx + 20.0f * fx + wide);   /* margin, line start, the wider side */
+    if (pw > room) {
+        pw = room > 120.0f * fx ? room : 120.0f * fx;
+        ph = pw / asp;
+    }
+    float px = ((float)sw - pw) / 2, py = 232.0f * fy - ph / 2;
+    if (tex)
+        gbh_port_atlas_quad(tex, px, py, pw, ph, 0, 0, 1, 1, 0xFFFFFFFFu, 0);
+    for (int side = 0; side < 2; side++) {
+        int n = cnt[side];
+        float step = 27.0f * fy, y0 = 232.0f * fy - step * (float)(n - 1) / 2;
+        float edge = side ? (float)sw / 2 + pw / 2 + 14.0f * fx : (float)sw / 2 - pw / 2 - 14.0f * fx;
+        for (int r = 0; r < n; r++) {
+            int id = ids[side][r];
+            float cy = y0 + step * (float)r;
+            const char *fn = fns[side][r], *nm = nms[side][r];
+            int cell = cells[side][r];
+            float lw = nm ? (float)text_w(ctx, nm, font, sc) : d;
+            float w = rw[side][r], x = side ? edge + 6.0f * fx : edge - 6.0f * fx - w;
+            if (x < 4.0f)
+                x = 4.0f;   /* even the narrowest picture leaves too little: keep the start on screen */
             if (nm)
                 put_text(ctx, nm, (int)x, (int)(cy - th / 2), font, sc);
             else
@@ -2254,6 +2514,12 @@ static int pad_kind(int *ps_gen)
         }
     }
     SDL_free(ids);
+    /* BUTTON STYLE (maintainer 2026-12-18: the player picks, AUTO by default): a pad SDL does not know, or one passed
+     * through as an Xbox pad (Steam Input, DS4Windows), showed Xbox symbols; a style picked shows its symbols */
+    static const int k_style[] = { -1, HD_XBOX, HD_PS, HD_NIN };
+    int st = opt_get(OPT_BUTTON_STYLE);
+    if (kind != HD_KEYS && st > 0 && st < 4)
+        kind = k_style[st];
     /* tests: GTA2_PROMPTS=xbox / ps / switch shows that kind's symbols whatever pad is in */
     const char *force = getenv("GTA2_PROMPTS");
     if (force && kind != HD_KEYS)
@@ -2574,7 +2840,8 @@ static void draw_confirm(X86Ctx *ctx, int sw, int sh, uint16_t font, uint16_t hi
     if (bw < 300)
         bw = 300;
     int bx = (sw - bw) / 2, by = (sh - bh) / 2;
-    if (opt_get(OPT_PAUSE_BACK) == 0)   /* the panel as PAUSE BACKGROUND says: DARK a box, CLEAR none (maintainer 12-05) */
+    if (opt_get(OPT_PAUSE_BACK) == 0 && g_host != HOST_PAUSE)   /* the main menu's question: DARK a box (in the pause
+                                                                  * menu DARK darkens the whole screen, 2026-12-18) */
         gbh_port_rect((float)bx, (float)by, (float)bw, (float)bh, 0xC0201410u);
     int tw = text_w(ctx, pg->title, hi, tsc);
     if (tw > bw - 20 && tw > 0) {   /* a long question ("EXIT TO MAIN MENU?") smaller, inside the box */
@@ -2621,6 +2888,214 @@ void gta2_menu_draw(X86Ctx *ctx)
         draw_hints(ctx, 556, 471, wr_rd16(f + FE_FONT), 0x2800u, label, 0);   /* left of the Rockstar badge, its height */
 }
 
+/* OPTIONS STYLE MODERN (maintainer 2026-12-18), the frame: title, tabs (L1 / R1), the page's lines left with section
+ * headings, a line's choice as "VALUE  2 / 3  < >", ON / OFF as a switch, a number range as a bar; on the right the
+ * chosen line and its choices (or a sub-page's lines); "1 / 24" under the list. The port's own slate and amber, the
+ * game's fonts. W x H: 640 x 480 in the main menu, the screen's pixels in the pause menu; row: a line's height. */
+static int opt_onoff(int id)
+{
+    return opt_count(id) == 2 && !strcmp(opt_choice_label(id, 0), "OFF") && !strcmp(opt_choice_label(id, 1), "ON");
+}
+
+static void opts_switch(float x, float cy, float h, int on)
+{
+    float w = h * 1.9f;
+    gbh_port_rect(x, cy - h / 2, w, h, on ? 0xFF30B0FFu : 0x60FFFFFFu);   /* track: amber when on */
+    float k = h * 0.72f, kx = on ? x + w - k - (h - k) / 2 : x + (h - k) / 2;
+    gbh_port_rect(kx, cy - k / 2, k, k, on ? 0xFFFFFFFFu : 0xFF2A2420u);
+}
+
+static void opts_bar(float x, float cy, float w, float h, float f)
+{
+    gbh_port_rect(x, cy - h / 2, w, h, 0x50FFFFFFu);
+    gbh_port_rect(x, cy - h / 2, w * f, h, 0xFF30B0FFu);
+    gbh_port_rect(x + w * f - 1, cy - h, 2, h * 2, 0xFFFFFFFFu);
+}
+
+/* the L1 / R1 marks beside the tabs: the pad's symbols, the keys' names on the keyboard */
+static float opts_shoulder(X86Ctx *ctx, int right, float x, float cy, float d, uint16_t font, uint32_t sc)
+{
+    int dev = hint_device();
+    if (dev == HD_KEYS || !pr_ready()) {
+        const char *k = right ? "PGDN" : "PGUP";
+        float w = (float)text_w(ctx, k, font, sc);
+        put_text(ctx, k, (int)(right ? x : x - w), (int)(cy - d * 0.35f), font, sc);
+        return w;
+    }
+    int cell = pr_pad_cell(dev, right ? WR_PAD_RB : WR_PAD_LB);
+    if (cell >= 0)
+        pr_draw(cell, right ? x + d / 2 : x - d / 2, cy, d);
+    return d;
+}
+
+void gta2_mpui_background(const char *name, float W, float H);   /* gta2_mpui.c */
+
+/* the tab's picture: the game's own frontend art from the player's files, as the MULTIPLAYER screens show it - blurred
+ * and dark (maintainer 2026-12-18: not the standard background made for menus on the right) */
+static const char *opts_tab_art(int tab)
+{
+    /* the maintainer's choice (2026-12-18), in the tabs' order */
+    switch (tab) {
+    case VP_DISPLAY: return "1_Options";
+    case VP_SHADERS: return "1_Play";
+    case VP_PERF: return "1_Quit";
+    case VP_SOUND: return "2_Bonus1";
+    case VP_CONTROLS: return "2_League";
+    case VP_GAMEPLAY: return "2_Bonus3";
+    case VP_MODS: return "2_Name";
+    case VP_CHEATS: return "2_Level2";
+    default: return "2_Restart";
+    }
+}
+
+/* a heading: GTA 2's red (the highlight font) as it is - the first version (maintainer 2026-12-18) */
+static void opts_head(X86Ctx *ctx, const char *t, float x, float y, uint16_t hi, uint32_t sc, float h)
+{
+    (void)h;
+    put_text(ctx, t, (int)x, (int)y, hi, sc);
+}
+
+static void draw_opts_modern(X86Ctx *ctx, float W, float H, uint16_t font, uint16_t hi, uint32_t fsc, uint32_t hsc,
+                             float row)
+{
+    const mpage *root = &g_pages[VP_ROOT], *pg = &g_pages[g_vp];
+    gta2_mpui_background(opts_tab_art(opts_tab_now()), W, H);
+    gbh_port_rect(0, 0, W, H, 0x50201A16u);   /* a light slate veil: the picture stays recognisable */
+    float mx = W * 0.05f, y = H * 0.05f, th = row * 0.5f;
+    opts_head(ctx, "RECOMP OPTIONS", mx, y, hi, hsc, row);
+    /* tabs: all in one row as at first, the text smaller so they fit (maintainer 2026-12-18); the chosen tab in GTA 2's
+     * red with the light text */
+    float ty = y + row * 2.0f, tabh = row * 1.1f, pad = row * 0.4f, d = tabh * 0.9f;
+    uint32_t tsc = fsc * 5 / 8;
+    float sw0 = opts_shoulder(ctx, 0, -10000, 0, d, font, fsc * 3 / 4), avail = W - 2 * mx - 2 * (sw0 + pad), total = 0;
+    for (int i = 0; i < root->n; i++)
+        total += (float)text_w(ctx, root->l[i].label, font, tsc) + 2 * pad + 3;
+    if (total > avail && total > 0) {   /* still too wide: smaller again */
+        tsc = (uint32_t)((float)tsc * avail / total);
+        pad *= avail / total;
+    }
+    int tab = opts_tab_now();
+    float x = mx + sw0 + pad;
+    opts_shoulder(ctx, 0, x - pad * 0.5f, ty + tabh / 2, d, font, fsc * 3 / 4);
+    for (int i = 0; i < root->n; i++) {
+        const char *t = root->l[i].label;
+        float w = (float)text_w(ctx, t, font, tsc) + 2 * pad;
+        int sel = root->l[i].kind == L_PAGE && root->l[i].arg == tab;
+        gbh_port_rect(x, ty, w, tabh, sel ? 0xFF1414C8u : 0x40000000u);   /* GTA 2 red */
+        put_text(ctx, t, (int)(x + pad), (int)(ty + tabh * 0.28f), font, tsc);
+        x += w + 3;
+    }
+    opts_shoulder(ctx, 1, x + pad * 0.5f, ty + tabh / 2, d, font, fsc * 3 / 4);
+    /* the list on the left */
+    float lx0 = mx, lx1 = W * 0.54f, ly = ty + tabh + row * 1.0f;
+    uint32_t lsc = fsc * 3 / 4, lhsc = hsc * 3 / 4;
+    if (g_vp != VP_ROOT) {   /* the page's name heads the list */
+        opts_head(ctx, pg->title, lx0, ly, hi, hsc * 7 / 8, row);
+        ly += row * 1.5f;
+    }
+    int fit = (int)((H * 0.86f - ly) / row);
+    if (fit < 3)
+        fit = 3;
+    if (g_cur < g_top)
+        g_top = g_cur;
+    if (g_cur >= g_top + fit)
+        g_top = g_cur - fit + 1;
+    char v[128];
+    int nsel = 0, isel = 0;
+    for (int i = 0; i < pg->n; i++)
+        if (pg->l[i].kind != L_HEAD) {
+            nsel++;
+            if (i <= g_cur)
+                isel = nsel;
+        }
+    for (int i = g_top; i < pg->n && i < g_top + fit; i++) {
+        const mline *l = &pg->l[i];
+        float yy = ly + (float)(i - g_top) * row, cy = yy + row * 0.32f;
+        if (l->kind == L_HEAD) {   /* a section heading */
+            if (l->label && l->label[0])
+                opts_head(ctx, l->label, lx0, yy + row * 0.1f, hi, lhsc, row);
+            continue;
+        }
+        int sel = i == g_cur;
+        if (sel)
+            gbh_port_rect(lx0 - 8, yy - row * 0.18f, lx1 - lx0 + 16, row * 0.95f, 0x34FFFFFFu);
+        gbh_port_rect(lx0, yy + row * 0.78f, lx1 - lx0, 1, 0x22FFFFFFu);   /* the line under a row */
+        uint16_t fo = sel ? hi : font;
+        uint32_t sc = sel ? lhsc : lsc;
+        put_text(ctx, line_label(l), (int)(lx0 + 6), (int)yy, fo, sc);
+        float xr = lx1 - 6;
+        if (l->kind == L_OPT && opt_visible(l->arg)) {
+            int id = l->arg, n = opt_count(id), c = opt_get(id);
+            if (opt_onoff(id)) {
+                float h = row * 0.42f;
+                opts_switch(xr - h * 1.9f, cy, h, c);
+                put_text(ctx, c ? "ON" : "OFF", (int)(xr - h * 1.9f - 8 - (float)text_w(ctx, c ? "ON" : "OFF", fo, sc)),
+                         (int)yy, fo, sc);
+            } else if (opt_is_numeric(id) || n > 12) {
+                line_value(l, v, sizeof v);
+                float vw = (float)text_w(ctx, v, fo, sc), bw = (lx1 - lx0) * 0.22f;
+                put_text(ctx, v, (int)(xr - vw), (int)yy, fo, sc);
+                opts_bar(xr - vw - 10 - bw, cy, bw, row * 0.14f, n > 1 ? (float)c / (float)(n - 1) : 0);
+            } else {   /* VALUE  < >  (no "2 / 3": the choices stand on the right, maintainer 2026-12-18) */
+                const char *lab = opt_choice_label(id, c);
+                float aw = (float)text_w(ctx, "< >", fo, sc);
+                put_text(ctx, "< >", (int)(xr - aw), (int)yy, fo, sc);
+                put_text(ctx, lab, (int)(xr - aw - 12 - (float)text_w(ctx, lab, fo, sc)), (int)yy, fo, sc);
+            }
+        } else if (l->kind == L_PAGE || l->kind == L_SUBPAGE) {
+            put_text(ctx, ">", (int)(xr - (float)text_w(ctx, ">", fo, sc)), (int)yy, fo, sc);
+        } else {
+            line_value(l, v, sizeof v);
+            if (v[0] && l->kind == L_BIND)
+                bind_value_draw(ctx, v, g_map_keyboard, xr, (int)yy, fo, sc);
+            else if (v[0])
+                put_text(ctx, v, (int)(xr - (float)text_w(ctx, v, fo, sc)), (int)yy, fo, sc);
+        }
+    }
+    {   /* "3 / 24" under the list */
+        char cnt[24];
+        snprintf(cnt, sizeof cnt, "%d / %d", isel, nsel);
+        put_text(ctx, cnt, (int)lx0, (int)(H * 0.89f), font, lsc);
+    }
+    /* the chosen line on the right: only where there is something to show - its choices or a page's lines; an ON / OFF
+     * line or a number shows nothing there (maintainer 2026-12-18) */
+    if (g_cur < 0 || g_cur >= pg->n)
+        return;
+    const mline *l = &pg->l[g_cur];
+    int choices = l->kind == L_OPT && opt_visible(l->arg) && !opt_onoff(l->arg) && !opt_is_numeric(l->arg) &&
+                  opt_count(l->arg) <= 12;
+    int page = (l->kind == L_PAGE || l->kind == L_SUBPAGE) && g_pages[l->arg].n > 0;
+    if (!choices && !page)
+        return;
+    gbh_port_rect(W * 0.58f, ly - row * 0.3f, 2, H * 0.86f - ly, 0x30FFFFFFu);   /* the divider */
+    float rx0 = W * 0.62f, rx1 = W - mx, ry = ly;
+    const char *name = l->kind == L_PAGE || l->kind == L_SUBPAGE ? l->label : line_label(l);
+    opts_head(ctx, name, rx0, ry, hi, lhsc, row);
+    gbh_port_rect(rx0, ry + row * 0.95f, rx1 - rx0, 1, 0xFF30B0FFu);   /* amber rule under the name */
+    ry += row * 1.4f;
+    if (choices) {
+        int id = l->arg, c = opt_get(id);
+        for (int k = 0; k < opt_count(id) && ry < H * 0.86f; k++, ry += row * 0.9f) {
+            if (k == c)
+                gbh_port_rect(rx0, ry - row * 0.1f, 4, row * 0.7f, 0xFF30B0FFu);
+            put_text(ctx, opt_choice_label(id, k), (int)(rx0 + 14), (int)ry, k == c ? hi : font, k == c ? lhsc : lsc);
+        }
+    } else if (l->kind == L_PAGE || l->kind == L_SUBPAGE) {   /* what the page holds */
+        const mpage *sp = &g_pages[l->arg];
+        for (int k = 0; k < sp->n && ry < H * 0.86f; k++, ry += row * 0.9f) {
+            const mline *s = &sp->l[k];
+            if (s->kind == L_HEAD) {
+                if (s->label && s->label[0])
+                    opts_head(ctx, s->label, rx0, ry, hi, lhsc * 7 / 8, row);
+                continue;
+            }
+            put_text(ctx, s->kind == L_PAGE || s->kind == L_SUBPAGE ? s->label : line_label(s), (int)(rx0 + 14), (int)ry,
+                     font, lsc * 7 / 8);
+        }
+    }
+    (void)th;
+}
+
 static void menu_draw_page(X86Ctx *ctx, uint32_t f)
 {
     if (!g_strbuf)
@@ -2638,6 +3113,13 @@ static void menu_draw_page(X86Ctx *ctx, uint32_t f)
     }
     if (is_confirm(g_vp)) {
         draw_confirm(ctx, 640, 480, font, hi, 0x4000, SCALE, SCALE);
+        return;
+    }
+    if (opts_modern_page(g_vp)) {   /* OPTIONS STYLE MODERN (maintainer 2026-12-18) */
+        draw_opts_modern(ctx, 640, 480, font, hi, SCALE, SCALE, 22.0f);
+        if (g_vp == VP_MOD)
+            mod_state_line();
+        sprint_bar_preview();
         return;
     }
     if (g_vp == VP_SHADERS || g_vp == VP_SHBROWSE || g_vp == VP_SHPARAMS) {
@@ -2759,6 +3241,7 @@ void gta2_pause_tick(X86Ctx *ctx)
     }
     apply_aspect_live(ctx, g);
     gta2_peds_live(ctx);
+    gta2_node_pool_tick(ctx);   /* issue #19: the 16-byte node pool at 0x005D85A0 ran empty in Penal Ties! */
     {   /* dev: WR_TEST_BLOOD=1 - one blood pool at the player after 12 s of play */
         static int done;
         static uint32_t t0;
@@ -2824,6 +3307,12 @@ void gta2_pause_tick(X86Ctx *ctx)
     /* OPEN MAP again on the MAP page closes it (from the pause menu's MAP line too); B / Esc on a map OPEN MAP opened
      * goes back to the game, not through the pause menu (maintainer 2026-12-05: the key did not close it, and leaving
      * showed the pause menu for a moment) */
+    /* FULL SCREEN MAP: B / Esc first closes its panel */
+    if (g_vp == VP_MAP && esc && g_fm_panel && opt_get(OPT_MAP_STYLE) == 1) {
+        g_fm_panel = 0;
+        wr_wr32(FE_SOUND, SND_BACK);
+        return;
+    }
     if (g_vp == VP_MAP && (mapkey || (esc && g_map_direct))) {
         g_map_direct = 0;
         pause_close(ctx, 1);
@@ -2849,6 +3338,10 @@ void gta2_pause_tick(X86Ctx *ctx)
             dt = 0.1f;
         float vx = (float)((st[0xCD] & 0x80) != 0) - (float)((st[0xCB] & 0x80) != 0);
         float vy = (float)((st[0xD0] & 0x80) != 0) - (float)((st[0xC8] & 0x80) != 0);
+        if (opt_get(OPT_MAP_STYLE) == 1) {   /* FULL SCREEN MAP */
+            fullmap_input(st, vx, vy, dt, enter, up, down, left, right, home);
+            return;
+        }
         map_hold = vx != 0 || vy != 0 ? map_hold + dt : 0;
         float speed = 10.0f + 70.0f * fminf(map_hold / 1.5f, 1.0f);   /* blocks per second */
         if (vx != 0 && vy != 0)
@@ -2960,6 +3453,60 @@ static void pause_badge(X86Ctx *ctx, int cx, int cy, float k)
     uint16_t font = wr_rd16(0x00672F20u);
     uint32_t tsc = (uint32_t)(16384.0f * k);
     put_wtext(ctx, s, cx - wtext_w(ctx, s, font, tsc) / 2, cy - (int)(22.0f * k), font, tsc);
+}
+
+/* a pill (a rectangle with half-round ends) in one colour */
+static void pill(float x, float y, float w, float h, uint32_t c)
+{
+    float r = h / 2;
+    gbh_port_rect(x + r, y, w - 2 * r, h, c);
+    gbh_port_atlas_disc(NULL, x + r, y + r, r, 0, 0, 0, c);
+    gbh_port_atlas_disc(NULL, x + w - r, y + r, r, 0, 0, 0, c);
+}
+
+/* MENU STYLE MODERN: the red PAUSED badge drawn as its own pill (w wide, centred at cx, cy) with the game's "pause"
+ * text on it - the game's sprite pieces are placed by the HUD's screen zones and came apart / vanished on the left
+ * panel in 16:9 (maintainer 2026-12-18, screenshots) */
+static void pause_badge_fixed(X86Ctx *ctx, int cx, int cy, float w)
+{
+    /* the game's own three pieces (left end 0x86, middle 0x88, right end 0x87) from the level's .sty, side by side in
+     * their own sizes, scaled to w wide (maintainer 2026-12-18: the port's own drawn pill looked odd) */
+    static const int piece[3] = { 0x86, 0x88, 0x87 };
+    void *tex[3];
+    int pw[3], ph[3], total = 0, hmax = 0, ok = 1;
+    for (int i = 0; i < 3 && ok; i++) {
+        tex[i] = gta2_radar_user_sprite(piece[i], &pw[i], &ph[i]);
+        ok = tex[i] != NULL;
+        if (ok) {
+            total += pw[i];
+            if (ph[i] > hmax)
+                hmax = ph[i];
+        }
+    }
+    float h = w * 0.30f;
+    if (ok && total > 0) {
+        float f = w / (float)total, x = (float)cx - w / 2;
+        h = (float)hmax * f;
+        for (int i = 0; i < 3; i++) {
+            gbh_port_atlas_quad(tex[i], x, (float)cy - (float)ph[i] * f / 2, (float)pw[i] * f, (float)ph[i] * f, 0, 0,
+                                1, 1, 0xFFFFFFFFu, 0);
+            x += (float)pw[i] * f;
+        }
+    } else {   /* no style read: the port's own pill */
+        float x = (float)cx - w / 2, y = (float)cy - h / 2;
+        pill(x - 2, y - 2, w + 4, h + 4, 0xFFD8D8E0u);
+        pill(x, y, w, h, 0xFF0000B0u);
+    }
+    uint32_t s = gxt(ctx, "pause");
+    if (!s)
+        return;
+    uint16_t font = wr_rd16(0x00672F20u);
+    uint32_t tsc = 16384;
+    int tw = wtext_w(ctx, s, font, tsc);
+    if (tw > 0)
+        tsc = (uint32_t)((float)tsc * (w * 0.62f) / (float)tw);
+    int th = (int)((float)wtext_w(ctx, s, font, tsc) * 0.16f);   /* the font about as high as a sixth of its width */
+    put_wtext(ctx, s, cx - wtext_w(ctx, s, font, tsc) / 2, cy - th, font, tsc);
 }
 
 #define FN_HUD_FRAME  0x004C6E30u   /* thiscall [0x665B40] (id) -> a type 4 frame */
@@ -3194,9 +3741,203 @@ void gta2_pause_draw(X86Ctx *ctx)
     if (!g_pause_open || g_gta2_test_grab > 0)   /* TAKE TEST PICTURE: the game's picture without the menu */
         return;
     pause_draw_page(ctx);
+    if (g_vp == VP_MAP && opt_get(OPT_MAP_STYLE) == 1)
+        return;   /* FULL SCREEN MAP: its own hints (maintainer 2026-12-18: CLOSE / BACK were there twice) */
     const char *label[4];   /* KEY HINTS (maintainer 2026-12-05) */
     page_hints(label);
     draw_hints(ctx, (float)g_gfx.w, (float)g_gfx.h, P_FONT, P_FONT_SCALE * 5 / 8, label, 0);
+}
+
+/* FULL SCREEN MAP: one hint line, right-aligned at (xr, cy): the pad's symbol(s) or the keyboard's key, then the text */
+static float fullmap_hint(X86Ctx *ctx, int dev, int c0, int c1, const char *key, const char *label, float xr, float cy,
+                          float th)
+{
+    uint32_t sc = P_FONT_SCALE * 9 / 16;
+    float tw = (float)text_w(ctx, label, P_FONT, sc), x = xr - tw;
+    put_text(ctx, label, (int)x, (int)(cy - th / 2), P_FONT, sc);
+    float d = th * 1.5f, gap = th * 0.6f;
+    if (dev == HD_KEYS || !pr_ready()) {
+        float kw = (float)text_w(ctx, key, P_FONT, sc);
+        x -= gap + kw;
+        put_text(ctx, key, (int)x, (int)(cy - th / 2), P_FONT, sc);
+        return x;
+    }
+    for (int i = c1 >= 0 ? 1 : 0; i >= 0; i--) {
+        int cell = pr_pad_cell(dev, i ? c1 : c0);
+        x -= gap + d;
+        if (cell >= 0)
+            pr_draw(cell, x + d / 2, cy, d);
+        gap = th * 0.2f;
+    }
+    return x;
+}
+
+static void draw_fullmap(X86Ctx *ctx, int sw, int sh)
+{
+    float W = (float)sw, H = (float)sh;
+    uint32_t now = wr_time_ms();
+    float dt = g_fm_t ? (float)(now - g_fm_t) / 1000.0f : 0.0f;
+    g_fm_t = now;
+    if (dt > 0.1f)
+        dt = 0.1f;
+    /* the zoom glides to its step, the panel slides */
+    float want = fm_level_r(g_fm_zl);
+    g_fm_r += (want - g_fm_r) * fminf(1.0f, dt * 12.0f);
+    g_fm_slide += ((float)g_fm_panel - g_fm_slide) * fminf(1.0f, dt * 14.0f);
+    if (!gta2_radar_draw_screen(ctx, 0, 0, W, H, g_fm_r, g_fm_hide)) {
+        gbh_port_rect(0, 0, W, H, 0xFF0C0E12u);
+        put_text(ctx, "NO MAP", (int)(W * 0.45f), (int)(H * 0.45f), P_FONT, P_FONT_SCALE);
+        return;
+    }
+    uint32_t sc = P_FONT_SCALE * 9 / 16;
+    float th = (float)text_w(ctx, "M", P_FONT, sc) * 1.1f;
+    if (th < 4)
+        th = H * 0.025f;
+    /* the zoom: rising bars top right (maintainer 2026-12-18: top right only); a bar fills as the zoom glides */
+    for (int i = 0; i < FM_LEVELS; i++) {
+        float bw = H * 0.012f, bh = H * (0.012f + 0.006f * (float)i);
+        float bx = W - H * 0.04f - (float)(FM_LEVELS - i) * bw * 1.7f + bw * 0.7f, by = H * 0.04f + H * 0.036f - bh;
+        float f = fminf(fmaxf(g_fm_zl + 1.0f - (float)i, 0.0f), 1.0f);   /* bar 0 always full */
+        gbh_port_rect(bx, by, bw, bh, 0x80000000u);
+        if (f > 0)
+            gbh_port_rect(bx, by + bh * (1.0f - f), bw, bh * f, 0xF0FFFFFFu);
+    }
+    /* the hints bottom right, one per line */
+    int dev = hint_device();
+    float xr = W - H * 0.04f, rowh = th * 2.0f, cy = H - H * 0.05f - th / 2;
+    const char *panel = g_fm_panel ? "CLOSE LEGEND" : "LEGEND";
+    fullmap_hint(ctx, dev, WR_PAD_EAST, -1, "ESC", g_fm_panel ? "BACK" : "CLOSE", xr, cy, th), cy -= rowh;
+    fullmap_hint(ctx, dev, WR_PAD_LB, -1, "L", panel, xr, cy, th), cy -= rowh;
+    if (g_fm_panel) {
+        fullmap_hint(ctx, dev, WR_PAD_SOUTH, -1, "ENTER", "SHOW / HIDE", xr, cy, th);
+    } else {
+        fullmap_hint(ctx, dev, WR_PAD_NORTH, -1, "HOME", "BACK TO YOU", xr, cy, th), cy -= rowh;
+        fullmap_hint(ctx, dev, WR_PAD_SOUTH, -1, "ENTER", "WAYPOINT", xr, cy, th), cy -= rowh;
+        fullmap_hint(ctx, dev, WR_PAD_LT, WR_PAD_RT, "PGDN / PGUP", "ZOOM STEP", xr, cy, th);
+        if (dev != HD_KEYS)
+            cy -= rowh, fullmap_hint(ctx, dev, CTL_RSTICK_ANY, -1, "", "ZOOM", xr, cy, th);
+    }
+    if (g_fm_slide < 0.01f)
+        return;
+    /* the panel: from the left, over the map */
+    float e = 1.0f - (1.0f - g_fm_slide) * (1.0f - g_fm_slide);   /* eased */
+    float pw = fmaxf(W * 0.27f, H * 0.46f), x0 = -pw * (1.0f - e);
+    gbh_port_rect(x0, 0, pw, H, 0xE6181B22u);
+    gbh_port_rect(x0 + pw - 2, 0, 2, H, 0xFF4A5262u);
+    float px = x0 + H * 0.045f, y = H * 0.06f, rw = pw - H * 0.07f;
+    put_text(ctx, "MAP", (int)px, (int)y, P_HI, P_HI_SCALE * 3 / 2);
+    y += H * 0.085f;
+    put_text(ctx, "SHOW ON MAP", (int)px, (int)y, P_FONT, sc * 3 / 4);
+    y += H * 0.04f;
+    float row = H * 0.046f, d = H * 0.026f;
+    int n = gta2_radar_kind_count();
+    for (int i = 0; i <= n; i++, y += row) {
+        int off = i == 0 ? g_fm_hide != 0 : (int)(g_fm_hide >> (i - 1) & 1u);
+        if (i == g_fm_sel)
+            gbh_port_rect(px - H * 0.012f, y - row * 0.18f, rw + H * 0.012f, row * 0.92f, 0x40FFFFFFu);
+        float cyy = y + row * 0.28f;
+        const char *label = "ALL";
+        if (i > 0)
+            label = gta2_radar_kind(ctx, i - 1, px + d * 0.8f, cyy, d, off);
+        put_text(ctx, label, (int)(px + d * 2.2f), (int)(cyy - th / 2), P_FONT, sc);
+        const char *v = off ? "OFF" : "ON";
+        int vw = text_w(ctx, v, P_FONT, sc);
+        put_text(ctx, v, (int)(px + rw - (float)vw - H * 0.01f), (int)(cyy - th / 2), P_FONT, sc);
+        gbh_port_rect(px, y + row * 0.78f, rw, 1, 0x30FFFFFFu);
+    }
+    /* the game's own progress lines (score, jobs, secrets ...), text only */
+    y += H * 0.02f;
+    if (y < H * 0.9f) {
+        put_text(ctx, "PROGRESS", (int)px, (int)y, P_FONT, sc * 3 / 4);
+        y += H * 0.04f;
+        uint16_t gfont = wr_rd16(0x00672F24u);
+        for (int k = 0; k < 7 && y < H * 0.95f; k++) {
+            uint32_t type, frame;
+            if (!pause_line(ctx, k, &type, &frame))
+                continue;
+            uint32_t tsc = 0x2000;
+            int tw = wtext_w(ctx, g_wbuf, gfont, tsc);
+            if (tw > (int)rw && tw > 0)
+                tsc = (uint32_t)((uint64_t)tsc * (uint32_t)rw / (uint32_t)tw);
+            put_wtext(ctx, g_wbuf, (int)px, (int)y, gfont, tsc);
+            y += H * 0.038f;
+        }
+    }
+}
+
+/* MENU STYLE MODERN (maintainer 2026-12-18): the pause menu as a panel down the left side, the game dimmed beside it;
+ * the chosen line a light bar with an amber mark at its left; the game's time of day under the title. Own colours. */
+static void draw_pause_modern(X86Ctx *ctx, int sw, int sh, int vp)
+{
+    float W = (float)sw, H = (float)sh;
+    /* at most a third of the width (maintainer 2026-12-18), a little more only where a third is too narrow */
+    float pw = fminf(W / 3.0f, fmaxf(W * 0.28f, 340.0f));
+    if (pw < 340.0f)
+        pw = fminf(340.0f, W * 0.6f);
+    /* (the game is blurred already: pause_draw_page, for every page) */
+    gbh_port_rect(0, 0, pw, H, 0xF0201A16u);            /* the panel: dark slate */
+    gbh_port_rect(pw - 2, 0, 2, H, 0xFF50463Cu);        /* its edge */
+    float mx = fmaxf(28.0f, pw * 0.09f);
+    float y = H * 0.09f;
+    const mpage *pg = &g_pages[vp];
+    if (vp == VP_PAUSE) {
+        /* the game's own red PAUSED badge at the top (maintainer 2026-12-18: "das PAUSE logo") */
+        float bw = fminf(pw - 2 * mx, 300.0f);   /* the panel's inner width, at most 300 px */
+        pause_badge_fixed(ctx, (int)(pw / 2), (int)(y + bw * 0.15f), bw);
+        y += bw * 0.30f + 24.0f;
+    } else {   /* SAVE GAME, OVERWRITE? (maintainer 2026-12-18: the pause menu's panel there too): the page's title */
+        uint32_t tsc = P_HI_SCALE * 3 / 2;
+        int tw = text_w(ctx, pg->title, P_HI, tsc);
+        if ((float)tw > pw - 2 * mx && tw > 0)
+            tsc = (uint32_t)((float)tsc * (pw - 2 * mx) / (float)tw);
+        put_text(ctx, pg->title, (int)mx, (int)(y + 10.0f), P_HI, tsc);
+        y += 62.0f;
+    }
+    if (vp == VP_PAUSE && opt_get(OPT_DAY_NIGHT)) {   /* DAY / NIGHT: the game's time of day */
+        double h = gta2_daynight_hour();
+        char tm[16];
+        snprintf(tm, sizeof tm, "%02d:%02d", (int)h % 24, (int)((h - floor(h)) * 60.0));
+        put_text(ctx, tm, (int)mx, (int)y, P_FONT, 0x3000);
+    }
+    gbh_port_rect(mx, y + 30.0f, pw - 2 * mx, 1, 0x40FFFFFFu);
+    float row = 32.0f, ly = H * 0.30f;
+    if (ly < y + 50.0f)
+        ly = y + 50.0f;
+    int fit = (int)((H * 0.90f - ly) / row);   /* SAVE GAME's eleven lines scroll where they do not fit */
+    if (fit < 3)
+        fit = 3;
+    int top = g_top;
+    if (g_cur < top)
+        top = g_cur;
+    if (g_cur >= top + fit)
+        top = g_cur - fit + 1;
+    char v[128];
+    for (int i = top; i < pg->n && i < top + fit; i++) {
+        const mline *l = &pg->l[i];
+        float yy = ly + (float)(i - top) * row;
+        int sel = i == g_cur;
+        if (sel) {
+            gbh_port_rect(mx - 12.0f, yy - 8.0f, pw - 2 * mx + 24.0f, row - 4.0f, 0x30FFFFFFu);
+            gbh_port_rect(mx - 12.0f, yy - 8.0f, 4.0f, row - 4.0f, 0xFF30B0FFu);   /* amber mark */
+        }
+        /* smaller than the ORIGINAL panel's (maintainer 2026-12-18: the text a little smaller still) */
+        uint16_t fo = sel ? P_HI : P_FONT;
+        uint32_t sc = sel ? P_HI_SCALE * 3 / 4 : P_FONT_SCALE * 3 / 4;
+        put_text(ctx, line_label(l), (int)(mx + 6.0f), (int)yy, fo, sc);
+        line_value(l, v, sizeof v);
+        if (v[0])
+            put_text(ctx, v, (int)(pw - mx - (float)text_w(ctx, v, fo, sc)), (int)yy, fo, sc);
+    }
+    if (vp == VP_PAUSE && gta2_saveany_refusal() == GTA2_SAVE_BLOCKED_AIR) {   /* why SAVE GAME is blocked */
+        static const char *const why[2] = { "SAVING BLOCKED, BECAUSE", "IN NON PLAYABLE AREA" };
+        for (int k = 0; k < 2; k++) {
+            uint32_t hs = 0x3000;
+            int tw = text_w(ctx, why[k], P_FONT, hs);
+            if ((float)tw > pw - 2 * mx && tw > 0)
+                hs = (uint32_t)((float)hs * (pw - 2 * mx) / (float)tw);
+            put_text(ctx, why[k], (int)mx, (int)(ly + (float)(pg->n + k) * row + 8.0f), P_FONT, hs);
+        }
+    }
 }
 
 static void pause_draw_page(X86Ctx *ctx)
@@ -3204,15 +3945,26 @@ static void pause_draw_page(X86Ctx *ctx)
     if (!g_strbuf)
         g_strbuf = wr_galloc(256);
     int sw = (int)g_gfx.w, sh = (int)g_gfx.h;
+    /* PAUSE BACKGROUND BLURRED (maintainer 2026-12-18): every page of the pause menu over the blurred game (EXIT GAME,
+     * EXIT TO MAIN MENU, RESTART AREA, SAVE GAME ...), either MENU STYLE - not the FULL SCREEN MAP, which covers it all */
+    if (opt_get(OPT_PAUSE_BACK) == 2 && !(g_vp == VP_MAP && opt_get(OPT_MAP_STYLE) == 1))
+        gbh_blur_scene();
     if (g_vp == VP_PADVIEW) {
         draw_padview(ctx, sw, sh, P_FONT, P_HI, P_FONT_SCALE * 5 / 8, P_HI_SCALE);
         return;
     }
-    int pback = opt_get(OPT_PAUSE_BACK);   /* 0 DARK, 1 CLEAR (maintainer 2026-12-03; BORDER dropped) */
+    int pback = opt_get(OPT_PAUSE_BACK);   /* 0 DARK, 1 CLEAR, 2 BLURRED (maintainer 2026-12-03 / 12-18) */
+    /* (maintainer 2026-12-18: BLURRED fully apart from DARK) DARK: the whole screen dark, no box; BLURRED: the
+     * blur alone (above), not darker; CLEAR: nothing */
     if (pback == 0)
-        gbh_port_rect(0, 0, (float)sw, (float)sh, 0xA0000000u);   /* dim the game */
+        gbh_port_rect(0, 0, (float)sw, (float)sh, 0xC0000000u);
+    pback = 1;   /* below: no panel box in any of them */
     if (is_confirm(g_vp)) {
         draw_confirm(ctx, sw, sh, P_FONT, P_HI, 0x4000, P_FONT_SCALE, P_HI_SCALE);
+        return;
+    }
+    if (g_vp == VP_MAP && opt_get(OPT_MAP_STYLE) == 1) {   /* FULL SCREEN MAP (maintainer 2026-12-18) */
+        draw_fullmap(ctx, sw, sh);
         return;
     }
     if (g_vp == VP_MAP) {   /* PAUSE MAP: the district as big as the screen's height allows, the title above */
@@ -3269,6 +4021,18 @@ static void pause_draw_page(X86Ctx *ctx)
             }
         }
         /* no "MAP" title above it any more (maintainer 2026-12-05) */
+        return;
+    }
+    if (opts_modern_page(g_vp)) {   /* OPTIONS STYLE GTA VI (maintainer 2026-12-18) */
+        draw_opts_modern(ctx, (float)sw, (float)sh, P_FONT, P_HI, P_FONT_SCALE * 3 / 4, P_HI_SCALE * 3 / 4,
+                         (float)sh * 0.045f);
+        if (g_vp == VP_MOD)
+            mod_state_line();
+        sprint_bar_preview();
+        return;
+    }
+    if ((g_vp == VP_PAUSE || g_vp == VP_SAVESLOTS || g_vp == VP_OVERWRITE) && opt_get(OPT_MENU_STYLE) == 1) {
+        draw_pause_modern(ctx, sw, sh, g_vp);   /* MENU STYLE MODERN (maintainer 2026-12-18), SAVE GAME too */
         return;
     }
     const mpage *pg = &g_pages[g_vp];
@@ -3390,14 +4154,18 @@ const char *gta2_radio_station_name(uint32_t n) { return n >= 1 && n < 12 ? k_st
 
 void gta2_radio_label_draw(X86Ctx *ctx)
 {
-    static int was_mix;
+    static int was_mix, was_off;
     static uint32_t was_st;
     static char song[128], title[48], l1[96], l2[96];
     static uint64_t until;
-    int mix = gta2_mixtape_audible();
+    int mix = gta2_mixtape_audible(), off = gta2_radio_off_now();   /* RADIO OFF (issue #27) */
     uint32_t st = gta2_radio_station();
     const char *cur = mix ? gta2_mixtape_song() : "";
-    if (mix && (!was_mix || strcmp(cur, song))) {
+    if (off && !was_off) {
+        snprintf(title, sizeof title, "RADIO OFF");
+        l1[0] = l2[0] = 0;
+        until = wr_time_ns() + 4000000000ull;
+    } else if (mix && (!was_mix || strcmp(cur, song))) {
         snprintf(song, sizeof song, "%s", cur);
         snprintf(title, sizeof title, "MIXTAPE");
         upper_text(song, l1, sizeof l1);
@@ -3416,8 +4184,9 @@ void gta2_radio_label_draw(X86Ctx *ctx)
         until = wr_time_ns() + 4000000000ull;
     }
     was_mix = mix;
+    was_off = off;
     was_st = st;
-    if ((!mix && !st) || wr_time_ns() > until || g_pause_open)
+    if ((!mix && !st && !off) || wr_time_ns() > until || g_pause_open)
         return;
     if (!g_strbuf)
         g_strbuf = wr_galloc(256);

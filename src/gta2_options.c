@@ -105,14 +105,36 @@ static const char *const l_camdist[] = { "0.6X", "0.8X", "1.0X", "1.25X", "1.5X"
 /* ZOOM SPEED (maintainer 2026-12-05): the camera's zoom glide this many times as fast */
 static const char *const v_zoomspd[] = { "0.25", "0.5", "0.75", "1", "1.5", "2", "3", "4", "5" };
 static const char *const l_zoomspd[] = { "0.25X", "0.5X", "0.75X", "1.0X", "1.5X", "2.0X", "3.0X", "4.0X", "5.0X" };
+/* CAR CAMERA (issues #25, #30): the game's own lead / the car in the middle / our lead by speed */
+static const char *const v_carcam[] = { "original", "centred", "lookahead" };
+static const char *const l_carcam[] = { "ORIGINAL", "CENTRED", "LOOK-AHEAD" };
+static const char *const v_lookahead[] = { "short", "medium", "far" };
+static const char *const l_lookahead[] = { "SHORT", "MEDIUM", "FAR" };
+/* FOOTPRINTS (maintainer 2026-12-18: one line, who prints) */
+static const char *const v_feet[] = { "off", "player", "npc", "all" };
+static const char *const l_feet[] = { "OFF", "PLAYER", "NPC", "ALL" };
+static const char *const v_cloud[] = { "off", "original", "mushroom", "plume", "random" };
+static const char *const l_cloud[] = { "OFF", "ORIGINAL", "MUSHROOM", "PLUME", "RANDOM" };
+/* MAP STYLE (maintainer 2026-12-18): the old map with its legend, or the whole screen with zoom and a panel */
+/* MENU STYLE (maintainer 2026-12-18): the pause menu as before, or a panel at the left over the dimmed game */
+static const char *const v_menust[] = { "original", "modern" };
+static const char *const l_menust[] = { "CLASSIC", "MODERN" };   /* (maintainer 2026-12-18: MODERN; the release notes name its inspiration) */
+static const char *const v_mapst[] = { "classic", "fullscreen" };
+static const char *const l_mapst[] = { "CLASSIC", "FULL SCREEN" };
+static const char *const v_debris[] = { "off", "few", "many" };
+static const char *const l_debris[] = { "OFF", "FEW", "MANY" };
+/* BUTTON STYLE (maintainer 2026-12-18): the symbols of the pad the player prefers, or AUTO by the pad plugged in */
+static const char *const v_btnstyle[] = { "auto", "xbox", "playstation", "nintendo" };
+static const char *const l_btnstyle[] = { "AUTO", "XBOX", "PLAYSTATION", "NINTENDO" };
 static const char *const v_radiostyle[] = { "knob", "list" };
 static const char *const l_radiostyle[] = { "TUNE KNOB", "LIST" };
 static const char *const v_camspeed[] = { "off", "0.8", "1", "1.25", "1.5", "1.75", "2" };
 static const char *const l_camspeed[] = { "OFF", "0.8X", "1.0X", "1.25X", "1.5X", "1.75X", "2.0X" };
-static const char *const v_pback[] = { "dark", "clear" };   /* BORDER dropped (maintainer 2026-12-03) */
-static const char *const l_pback[] = { "DARK", "CLEAR" };
-static const char *const v_shape[] = { "square", "round" };
-static const char *const l_shape[] = { "SQUARE", "ROUND" };
+static const char *const v_pback[] = { "dark", "clear", "blurred" };   /* BORDER dropped (maintainer 2026-12-03) */
+static const char *const l_pback[] = { "DARK", "CLEAR", "BLURRED" };
+/* WIDE (maintainer 2026-12-18): a wide rectangle with rounded corners */
+static const char *const v_shape[] = { "square", "round", "wide" };
+static const char *const l_shape[] = { "SQUARE", "ROUND", "WIDE" };
 static const char *const v_aplace[] = { "rim", "distance" };
 static const char *const l_aplace[] = { "RIM", "BY DISTANCE" };
 /* LEVEL EXIT ARROW / GANG ARROWS (issue #24) */
@@ -297,6 +319,18 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_CONTROL_SCHEME] = { "CONTROLLER", "control_scheme", 4, v_scheme, l_scheme, SCHEME_DEF, apply_nothing },
     [OPT_MOVEMENT]       = { "MOVEMENT", "custom_movement", 2, v_movement, l_scheme, 1, apply_nothing },   /* CUSTOM only */
     [OPT_RUMBLE]         = { "RUMBLE", "rumble", 2, v_onoff, l_onoff, 1, apply_nothing },
+    [OPT_DEBRIS]         = { "DEBRIS", "blast_debris", 3, v_debris, l_debris, 1, apply_nothing },
+    [OPT_BLAST_SMOKE]    = { "SMOKE AFTER A BLAST", "blast_smoke", 2, v_onoff, l_onoff, 1, apply_nothing },
+    [OPT_BLAST_CLOUD]    = { "BLAST CLOUD", "blast_cloud_kind", 5, v_cloud, l_cloud, 4, apply_nothing },
+    [OPT_SCORCH]         = { "SCORCH MARKS", "blast_scorch", 2, v_onoff, l_onoff, 1, apply_nothing },
+    [OPT_FOOTPRINTS]     = { "FOOTPRINTS", "blood_footprints", 4, v_feet, l_feet, 3, apply_nothing },
+    [OPT_MAP_STYLE]      = { "MAP STYLE", "map_style", 2, v_mapst, l_mapst, 1, apply_nothing },
+    [OPT_MENU_STYLE]     = { "PAUSE MENU STYLE", "menu_style", 2, v_menust, l_menust, 1, apply_nothing },
+    [OPT_OPTS_STYLE]     = { "OPTIONS STYLE", "options_style", 2, v_menust, l_menust, 1, apply_nothing },
+    [OPT_RUMBLE_BLAST]   = { "  EXPLOSIONS", "rumble_explosions", 2, v_onoff, l_onoff, 1, apply_nothing },
+    [OPT_RUMBLE_DAMAGE]  = { "  DAMAGE", "rumble_damage", 2, v_onoff, l_onoff, 1, apply_nothing },
+    [OPT_RUMBLE_RUNOVER] = { "  RUN OVER", "rumble_run_over", 2, v_onoff, l_onoff, 1, apply_nothing },
+    [OPT_BUTTON_STYLE]   = { "BUTTON STYLE", "button_style", 4, v_btnstyle, l_btnstyle, 0, apply_nothing },
     [OPT_KEY_SCHEME]     = { "KEYBOARD", "keyboard_scheme", 4, v_kscheme, l_kscheme, 0, apply_keys },
     [OPT_PEDESTRIANS]    = { "PEDESTRIANS", "pedestrians", 4, v_factor, l_factor, 0, apply_peds },
     [OPT_TRAFFIC]        = { "TRAFFIC", "traffic", 4, v_factor, l_factor, 0, apply_peds },
@@ -326,8 +360,8 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_MINIMAP]        = { "MINIMAP", "minimap", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_MINIMAP_SIZE]   = { "SIZE", "minimap_size", 3, v_size, l_size, 0, apply_nothing },   /* SMALL (maintainer) */
     [OPT_MINIMAP_ZOOM]   = { "ZOOM", "minimap_zoom", 3, v_zoom, l_zoom, 0, apply_nothing },   /* NEAR */
-    /* ROUND by default (maintainer 2026-12-03: "rund für minimap ist eigentlich standard") */
-    [OPT_MINIMAP_SHAPE]  = { "SHAPE", "minimap_shape", 2, v_shape, l_shape, 1, apply_nothing },
+    /* ROUND by default from 2026-12-03, WIDE from v1.4.0 (maintainer 2026-12-18: everyone should get to see it) */
+    [OPT_MINIMAP_SHAPE]  = { "SHAPE", "minimap_shape", 3, v_shape, l_shape, 2, apply_nothing },   /* WIDE (v1.4.0) */
     /* defaults = the maintainer's own settings (2026-11-27): 2.5 % from the left, 97.5 % down */
     [OPT_MINIMAP_X]      = { "POSITION X", "minimap_x", 41, v_pct, l_pct, 1, apply_nothing },
     [OPT_MINIMAP_Y]      = { "POSITION Y", "minimap_y", 41, v_pct, l_pct, 39, apply_nothing },
@@ -338,11 +372,18 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_RADIO_DOUBLE]   = { "DOUBLE PRESS NEXT STATION", "radio_double_click", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_RADIO_STYLE]    = { "RADIO TUNING", "radio_style", 2, v_radiostyle, l_radiostyle, 1, apply_nothing },   /* LIST (maintainer 2026-12-05) */
     [OPT_RADIO_REMEMBER] = { "REMEMBER RADIO STATION", "radio_remember", 2, v_onoff, l_onoff, 0, apply_nothing },
+    /* issue #27 (maintainer 2026-12-13): RADIO OFF in the stations - the radio, a tap, REMEMBER all know it;
+       ON by default (maintainer 2026-12-18) */
+    [OPT_RADIO_OFF]      = { "TURN RADIO OFF", "radio_off", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_ZOOM_SPEED]     = { "ZOOM SPEED", "zoom_speed", 9, v_zoomspd, l_zoomspd, 5, apply_nothing },
+    /* issues #25 / #30 (maintainer 2026-12-18): one camera setting for driving; CENTRED = the camera until now */
+    [OPT_CAR_CAMERA]     = { "CAR CAMERA", "car_camera", 3, v_carcam, l_carcam, 1, apply_nothing },
+    [OPT_LOOKAHEAD]      = { "LOOK-AHEAD DISTANCE", "car_camera_lookahead", 3, v_lookahead, l_lookahead, 1, apply_nothing },
     [OPT_IZOOM]          = { "ZOOM TO FACTOR ON FOOT", "zoom_to_factor", 7, v_camdist, l_camdist, 6, apply_nothing },
     [OPT_IZOOM_CAR]      = { "ZOOM TO FACTOR IN A CAR", "zoom_to_factor_car", 7, v_camdist, l_camdist, 0, apply_nothing },
     [OPT_CAMERA_SPEED]   = { "DISTANCE AT SPEED", "camera_distance_speed", 7, v_camspeed, l_camspeed, 6, apply_nothing },
-    [OPT_PAUSE_BACK]     = { "PAUSE BACKGROUND", "pause_background", 2, v_pback, l_pback, 1, apply_nothing },   /* CLEAR (maintainer 2026-12-03) */
+    /* BLURRED added and the default (maintainer 2026-12-18; was CLEAR since 2026-12-03) */
+    [OPT_PAUSE_BACK]     = { "PAUSE BACKGROUND", "pause_background", 3, v_pback, l_pback, 2, apply_nothing },
     [OPT_NAV_ARROWS]     = { "NAVIGATION ARROWS", "minimap_arrows", 5, v_arrows, l_arrows, 3, apply_nothing },   /* ON MINIMAP (maintainer 2026-12-03) */
     [OPT_ARROW_PLACE]    = { "MINIMAP ARROWS", "minimap_arrow_place", 2, v_aplace, l_aplace, 0, apply_nothing },
     [OPT_TUTORIAL_ARROWS] = { "TUTORIAL ARROWS", "tutorial_arrows", 2, v_onoff, l_onoff, 1, apply_nothing },   /* issue #14 */
@@ -485,6 +526,14 @@ void opt_load_all(void)
         }
         wr_settings_set("settings_reset_131", "done");
         wr_log("options: controller, camera and RADIO reset once to the new defaults (v1.3.1)");
+    }
+    /* v1.4.0 (maintainer 2026-12-18: the WIDE minimap for everyone, so all get to see it): once, also for stored
+     * settings; switching back to ROUND or SQUARE stays */
+    if (!wr_settings_get("settings_reset_140", NULL)) {
+        g_val[OPT_MINIMAP_SHAPE] = g_def[OPT_MINIMAP_SHAPE].def;
+        wr_settings_set(g_def[OPT_MINIMAP_SHAPE].key, g_def[OPT_MINIMAP_SHAPE].values[g_val[OPT_MINIMAP_SHAPE]]);
+        wr_settings_set("settings_reset_140", "done");
+        wr_log("options: minimap SHAPE set once to WIDE (v1.4.0)");
     }
     /* DAY / NIGHT: the DAY LENGTH of before (24 / 48 / 96), and the PRESET "1" / "2" / "3" of v1.1.0 (the same three),
      * become the presets of those lengths (index 1 / 2 / 3; 0 = the new 12 minutes); a preset sets the four lengths */

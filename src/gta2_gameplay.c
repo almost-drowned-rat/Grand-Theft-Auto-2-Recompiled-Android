@@ -321,6 +321,31 @@ int gta2_peds_grow(X86Ctx *ctx)
     return 1;
 }
 
+/* The 16-byte node pool at 0x005D85A0 (issue #19 again, 2026-12-18: two crashes in Penal Ties! inside the prison): its
+ * pop sub_00410730 (called by sub_00410750, from sub_004B9CA0) reads the head's link at +0xC with no test, so an empty
+ * pool crashed at guest address 0xC. Its free list: head at [0x005D85A0], link at +0xC, freed nodes go back to the
+ * head (sub_0040FE60), nothing turns a node into an index. Checked between two game loop steps: with fewer than 64
+ * free nodes left, 512 more go in front. Never shrinks within a run (16 bytes a node). */
+#define NODE_POOL 0x005D85A0u
+void gta2_node_pool_tick(X86Ctx *ctx)
+{
+    static int grown;
+    if (!wr_mem_valid(NODE_POOL, 4))
+        return;
+    uint32_t e = wr_rd32(NODE_POOL);
+    int n = 0;
+    while (e && n < 64 && wr_mem_valid(e, 0x10)) {
+        e = wr_rd32(e + 0xC);
+        n++;
+    }
+    if (n >= 64 || grown >= 64)   /* at most 64 x 512 nodes (512 KB) */
+        return;
+    if (prepend(ctx, NODE_POOL, 512, 0x10u, 0xCu, 0)) {
+        grown++;
+        wr_log("node pool: %d free left - 512 more (%d x now)", n, grown);
+    }
+}
+
 /* After the ped manager's constructor (sub_004416B0): a new game. */
 void gta2_peds_game_start(X86Ctx *ctx, uint32_t mgr)
 {
@@ -515,7 +540,8 @@ void gta2_camera_distance_apply(void)
 #define FIXED_HEIGHT_Q14 (5u * 0x4000u)   /* the car's far view: 16 x top speed; tuned in play (GTA2_CAM_LOG) */
 
 /* part of MANUAL CAMERA (maintainer 2026-11-28: "together they work well, each alone is meh"): MANUAL CAMERA on =
- * the fixed height, no speed zoom, no lead, and the zoom on the player's buttons; off = the original camera */
+ * the fixed height, no speed zoom, and the zoom on the player's buttons; off = the original camera. The lead (the
+ * car's place in the view) is CAR CAMERA's since issues #25 / #30 (gta2_manual.c), for both */
 int gta2_fixed_camera_on(void)
 {
     return opt_get(OPT_MANUAL_CAMERA) && !wr_rd32(0x00673E2Cu);

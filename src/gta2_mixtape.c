@@ -19,6 +19,7 @@
 #include "media/media_playlist.h"
 #include "media/media_scan.h"
 #include "gta2_mixtape.h"
+#include "gta2_options.h"
 #include "gta2_uisfx.h"
 #include <SDL3/SDL.h>
 
@@ -249,6 +250,30 @@ void gta2_radio_test_init(void)
 uint32_t gta2_radio_station(void) { return radio_test() ? (uint32_t)test_map(g_station) : g_station; }   /* 1..11, 0 none */
 static uint32_t g_mix_car;
 
+/* RADIO OFF (issue #27, maintainer 2026-12-13; ENHANCEMENTS > RADIO > TURN RADIO OFF): a station of its own after
+ * MIXTAPE - 1 5 7 6 2 MIXTAPE OFF 1 ... As under MIXTAPE the game station stays "on" but muted. Always only one
+ * plays: a station, MIXTAPE or OFF (g_off and g_mix_on never both). A car keeps it as it keeps MIXTAPE; REMEMBER
+ * RADIO STATION knows it as a station (gta2_radio.c). */
+static int g_off;
+static uint32_t g_off_car;
+
+static int off_allowed(void) { return opt_get(OPT_RADIO_OFF) != 0; }
+
+static void radio_off(int on, const char *why)
+{
+    if (on == g_off)
+        return;
+    g_off = on;
+    if (on) {
+        g_mix_on = 0;
+        wr_wr8(MGR + 0x5506, 0);   /* no static */
+    }
+    wr_log("radio: %s (%s)", on ? "OFF" : "on again", why);
+}
+
+void gta2_radio_set_off(int on) { radio_off(on && off_allowed(), "radio"); }
+int gta2_radio_off_now(void) { return g_off && wr_rd8(MGR + 0x54F5) == 1; }
+
 int gta2_mixtape_on(void) { return g_mix_on; }
 int gta2_mixtape_audible(void) { return g_audible; }
 
@@ -267,11 +292,37 @@ void gta2_radio_cycle(X86Ctx *ctx, void (*gen)(X86Ctx *, uint8_t *), uint8_t *ba
     uint8_t dir = wr_rd8(m + 0x5504), old = wr_rd8(m + 0x54F7);
     int key = g_key_dir != 0;
     g_key_dir = 0;
+    if (g_off) {
+        if (!key) {
+            gen(ctx, base);   /* auto seek under OFF: the game re-tunes its muted station */
+            return;
+        }
+        radio_off(0, dir == 1 ? "next" : "previous");
+        if (dir == 2 && g_have) {   /* previous: MIXTAPE */
+            wr_wr8(m + 0x5506, 0);
+            g_mix_on = 1;
+            wr_log("radio: MIXTAPE (before OFF)");
+            return;
+        }
+        wr_wr8(m + 0x54F7, dir == 1 ? 4 : 0);   /* next: the first station (from slot 4), previous: the last */
+        uint8_t keep = wr_rd8(m + 0x5506);
+        wr_wr8(m + 0x5506, 0);
+        gen(ctx, base);
+        if (!wr_rd8(m + 0x5506)) {   /* nothing found */
+            wr_wr8(m + 0x54F7, old);
+            wr_wr8(m + 0x5506, keep);
+        }
+        return;
+    }
     if (g_mix_on) {
         if (!key || !g_have) {
             if (!g_have)
                 g_mix_on = 0;
             gen(ctx, base);   /* auto seek under MIXTAPE: the game re-tunes its muted station */
+            return;
+        }
+        if (dir == 1 && off_allowed()) {   /* next after MIXTAPE: OFF */
+            radio_off(1, "after MIXTAPE");
             return;
         }
         g_mix_on = 0;
@@ -285,7 +336,8 @@ void gta2_radio_cycle(X86Ctx *ctx, void (*gen)(X86Ctx *, uint8_t *), uint8_t *ba
         }
         return;
     }
-    if (!key || old >= 5 || !g_have) {
+    int off = off_allowed();
+    if (!key || old >= 5 || (!g_have && !off)) {
         gen(ctx, base);
         return;
     }
@@ -296,13 +348,17 @@ void gta2_radio_cycle(X86Ctx *ctx, void (*gen)(X86Ctx *, uint8_t *), uint8_t *ba
     uint8_t now = wr_rd8(m + 0x54F7);
     int found = wr_rd8(m + 0x5506) != 0;
     int wrapped = !found || (dir == 1 ? now <= old : now >= old);
-    if (wrapped) {   /* past the last (or before the first) station: MIXTAPE */
+    if (wrapped) {   /* past the last station: MIXTAPE (else OFF); before the first: OFF (else MIXTAPE) */
         wr_wr8(m + 0x54F7, old);
         wr_wr8(m + 0x54F6, s6);
         wr_wr32(m + 0x54FC, sfc);
         wr_wr8(m + 0x5506, 0);
-        g_mix_on = 1;
-        wr_log("radio: MIXTAPE (after station slot %u)", old);
+        if (dir == 1 ? g_have : !off) {
+            g_mix_on = 1;
+            wr_log("radio: MIXTAPE (after station slot %u)", old);
+        } else {
+            radio_off(1, dir == 1 ? "after the last station" : "before the first station");
+        }
     }
 }
 
@@ -369,7 +425,7 @@ void gta2_radio_before_volume(void)
         wr_wr8(MGR + 0x5506, 0);
         return;
     }
-    if (g_audible) {
+    if (g_audible || gta2_radio_off_now()) {   /* MIXTAPE or OFF: no static of the muted game station */
         wr_wr8(MGR + 0x5506, 0);
         wr_wr8(MGR + 0x54F6, 0x7F);
     }
@@ -381,10 +437,18 @@ void gta2_radio_after_tick(void)
     uint32_t m = MGR;
     uint8_t was = wr_rd8(m + 0x54F4), in = wr_rd8(m + 0x54F5);
     uint32_t car = wr_rd32(0x0066C274u);
-    if (was == 1 && in != 1)   /* left the car: it remembers MIXTAPE */
+    if (was == 1 && in != 1) {   /* left the car: it remembers MIXTAPE / OFF */
         g_mix_car = g_mix_on ? car : (car == g_mix_car ? 0 : g_mix_car);
-    if (was != 1 && in == 1)   /* got in: MIXTAPE again only in that car */
+        g_off_car = g_off ? car : (car == g_off_car ? 0 : g_off_car);
+    }
+    if (was != 1 && in == 1) {   /* got in: MIXTAPE / OFF again only in that car */
         g_mix_on = g_have && car && car == g_mix_car;
+        g_off = 0;
+        if (off_allowed() && car && car == g_off_car)
+            radio_off(1, "the car's own");
+    }
+    if (g_off && !off_allowed())   /* TURN RADIO OFF switched off: the station plays again */
+        radio_off(0, "option off");
     int paused = wr_rd8(m + 0x01) != 0;
     int tuned = g_mix_on && in == 1 && wr_rd8(m + 0x54F7) < 5 && wr_rd8(0x0066BEECu);
     g_clock++;   /* the station's time runs in the pause too */
@@ -397,7 +461,7 @@ void gta2_radio_after_tick(void)
     int listen = tuned && !paused && !gta2_radio_static();
     {   /* the game station now (1..11), 0 = none / MIXTAPE: for its info label */
         uint8_t slot = wr_rd8(m + 0x54F7);
-        g_station = !g_mix_on && in == 1 && slot < 5 ? wr_rd32(m + 0x5468 + slot * 0x1Cu + 0x0C) : 0;
+        g_station = !g_mix_on && !g_off && in == 1 && slot < 5 ?wr_rd32(m + 0x5468 + slot * 0x1Cu + 0x0C) : 0;
     }
     int nz = gta2_radio_static() && in == 1 && !paused;
     if (!nz)
@@ -423,7 +487,7 @@ int gta2_radio_now(void)
 {
     if (!gta2_radio_live())
         return -1;
-    return g_mix_on ? 5 : wr_rd8(MGR + 0x54F7);
+    return g_off ? 6 : g_mix_on ? 5 : wr_rd8(MGR + 0x54F7);
 }
 uint32_t gta2_radio_slot_station(int k)
 {
@@ -445,6 +509,8 @@ void gta2_radio_stopped(void)
     g_mix_on = 0;
     g_audible = 0;
     g_mix_car = 0;
+    g_off = 0;
+    g_off_car = 0;
     noise(0);
     gta2_mixtape_listen(0);
 }

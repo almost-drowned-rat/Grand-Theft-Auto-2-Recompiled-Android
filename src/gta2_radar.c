@@ -54,6 +54,42 @@ static const char *watch_read(const char *rel)
 /* WEATHER: the level now loaded, as the game named its files (guest-relative; "" = none yet) */
 const char *gta2_radar_level_sty(void) { return g_sty; }
 
+/* a HUD (user) sprite of the level's .sty as a texture of its own, in its own size; cached per frame, made again when
+ * the level's style changes. For the MODERN pause panel's PAUSED badge (gta2_menu.c, maintainer 2026-12-18): drawn
+ * by the port at exact pixels - the game's HUD draw moves sprites by screen zones and tore the badge apart in 16:9. */
+void *gta2_radar_user_sprite(int frame, int *w, int *h)
+{
+    enum { N = 8 };
+    static struct { int frame, w, h; void *tex; char sty[256]; } c[N];
+    if (!g_sty[0])
+        return NULL;
+    for (int i = 0; i < N; i++)
+        if (c[i].tex && c[i].frame == frame && !strcmp(c[i].sty, g_sty)) {
+            *w = c[i].w, *h = c[i].h;
+            return c[i].tex;
+        }
+    char hs[512];
+    if (!wr_path_resolve_read(g_sty, hs, sizeof hs))
+        return NULL;
+    int sw = 0, sh = 0;
+    uint32_t *px = gta2_radar_sprite_rgba(hs, 4, frame, &sw, &sh);
+    if (!px)
+        return NULL;
+    int k = 0;   /* a free slot, else the first */
+    while (k < N && c[k].tex)
+        k++;
+    if (k == N) {
+        k = 0;
+        gbh_port_atlas_free(c[0].tex);
+    }
+    c[k].tex = gbh_port_atlas_create(px, (uint32_t)sw, (uint32_t)sh);
+    free(px);
+    c[k].frame = frame, c[k].w = sw, c[k].h = sh;
+    snprintf(c[k].sty, sizeof c[k].sty, "%s", g_sty);
+    *w = sw, *h = sh;
+    return c[k].tex;
+}
+
 void gta2_radar_init(void)
 {
     if (g_wr_read_map == watch_read)
@@ -98,12 +134,17 @@ typedef struct {
     float x, y, s;          /* the square on the game screen */
     float cx, cy, r;        /* the view: centre (blocks) and half width (blocks) */
     int round;              /* SHAPE ROUND: a disc of diameter s in the square (maintainer 2026-12-03) */
+    int clip;               /* FULL SCREEN MAP: the square is bigger than the screen; inside = this rectangle */
+    float cl_x0, cl_y0, cl_x1, cl_y1;
+    float rad;              /* SHAPE WIDE: the clip rectangle with corners of this radius (0 = sharp) */
 } view;
 
 static int to_screen(const view *v, float bx, float by, float *sx, float *sy)
 {
     *sx = v->x + (bx - (v->cx - v->r)) / (2 * v->r) * v->s;
     *sy = v->y + (by - (v->cy - v->r)) / (2 * v->r) * v->s;
+    if (v->clip)
+        return *sx >= v->cl_x0 && *sx <= v->cl_x1 && *sy >= v->cl_y0 && *sy <= v->cl_y1;
     if (v->round) {
         float dx = *sx - (v->x + v->s / 2), dy = *sy - (v->y + v->s / 2);
         return dx * dx + dy * dy <= v->s * v->s / 4;
@@ -111,8 +152,43 @@ static int to_screen(const view *v, float bx, float by, float *sx, float *sy)
     return *sx >= v->x && *sx <= v->x + v->s && *sy >= v->y && *sy <= v->y + v->s;
 }
 
+/* SHAPE WIDE: the rectangle (cl_*) with rounded corners - two crossed rectangles and a disc in each corner, all with
+ * the same map mapping (where they overlap they draw the same pixels); atlas NULL = plain colour */
+static void wide_fill(const view *v, void *atlas, uint32_t rgba)
+{
+    float x0 = v->cl_x0, y0 = v->cl_y0, x1 = v->cl_x1, y1 = v->cl_y1, R = v->rad;
+    float k = 2 * v->r / v->s / MAP_N;   /* uv per screen pixel */
+#define U(sx) (((v->cx - v->r) + ((sx) - v->x) / v->s * 2 * v->r) / MAP_N)
+#define V(sy) (((v->cy - v->r) + ((sy) - v->y) / v->s * 2 * v->r) / MAP_N)
+    if (atlas) {
+        gbh_port_atlas_quad(atlas, x0 + R, y0, x1 - x0 - 2 * R, y1 - y0, U(x0 + R), V(y0), U(x1 - R), V(y1), rgba, 0);
+        gbh_port_atlas_quad(atlas, x0, y0 + R, R, y1 - y0 - 2 * R, U(x0), V(y0 + R), U(x0 + R), V(y1 - R), rgba, 0);
+        gbh_port_atlas_quad(atlas, x1 - R, y0 + R, R, y1 - y0 - 2 * R, U(x1 - R), V(y0 + R), U(x1), V(y1 - R), rgba, 0);
+    } else {
+        gbh_port_rect(x0 + R, y0, x1 - x0 - 2 * R, y1 - y0, rgba);
+        gbh_port_rect(x0, y0 + R, R, y1 - y0 - 2 * R, rgba);
+        gbh_port_rect(x1 - R, y0 + R, R, y1 - y0 - 2 * R, rgba);
+    }
+    const float cx[4] = { x0 + R, x1 - R, x0 + R, x1 - R }, cy[4] = { y0 + R, y0 + R, y1 - R, y1 - R };
+    for (int i = 0; i < 4; i++)
+        gbh_port_atlas_disc(atlas, cx[i], cy[i], R, atlas ? U(cx[i]) : 0, atlas ? V(cy[i]) : 0, atlas ? R * k : 0, rgba);
+#undef U
+#undef V
+}
+
 static void draw_map(const view *v)
 {
+    if (v->rad > 0) {   /* WIDE: a black rounded rectangle, the map on it */
+        /* the rim first: the same shape grown by its thickness, the map covers all but an even band - the corners as
+         * thick as the edges (maintainer 2026-12-18: the arcs of small squares looked thicker) */
+        float t = fmaxf(2.0f, (v->cl_y1 - v->cl_y0) / 45.0f);
+        view rim = *v;
+        rim.cl_x0 -= t, rim.cl_y0 -= t, rim.cl_x1 += t, rim.cl_y1 += t, rim.rad += t;
+        wide_fill(&rim, NULL, 0xE0101010u);
+        wide_fill(v, NULL, 0xFF000000u);
+        wide_fill(v, g_tex, 0xFFFFFFFFu);
+        return;
+    }
     if (v->round) {   /* ROUND: a black disc, the map's disc on it */
         float c = v->s / 2;
         gbh_port_atlas_disc(NULL, v->x + c, v->y + c, c, 0, 0, 0, 0xFF000000u);
@@ -135,6 +211,8 @@ static void draw_frame(const view *v)
 {
     float t = fmaxf(1.0f, v->s / 90.0f);
     uint32_t c = 0xE0101010u;
+    if (v->rad > 0)
+        return;   /* WIDE: its rim is drawn under the map (draw_map), as thick in the corners as on the edges */
     if (v->round) {   /* a ring: small rects along the circle */
         float cx = v->x + v->s / 2, cy = v->y + v->s / 2, rr = v->s / 2 + t / 2;
         int n = (int)(v->s * 1.6f) + 32;
@@ -144,6 +222,7 @@ static void draw_frame(const view *v)
         }
         return;
     }
+    t = fmaxf(2.0f, v->s / 45.0f);   /* SQUARE thicker too (maintainer 2026-12-18) */
     gbh_port_rect(v->x - t, v->y - t, v->s + 2 * t, t, c);
     gbh_port_rect(v->x - t, v->y + v->s, v->s + 2 * t, t, c);
     gbh_port_rect(v->x - t, v->y, t, v->s, c);
@@ -295,10 +374,16 @@ static int car_wrecked(uint32_t c)
 
 /* keep_on_edge: 0 only in the map; 1 on the rim when outside (not on the minimap: its arrow shows); 2 only on the rim;
  * 3 only in the map (the level exit); 4 always, on the rim when outside (the own waypoint) */
-typedef struct { float x, y, z; int shape; uint32_t colour; int keep_on_edge; float size; int frame; } blip;
+/* kind: the legend's line it belongs to (K_*), so the FULL SCREEN MAP can hide a kind; -1 never hidden (waypoint) */
+typedef struct { float x, y, z; int shape; uint32_t colour; int keep_on_edge; float size; int frame; int kind; } blip;
 #define MAX_BLIPS 512
 static blip g_blips[MAX_BLIPS];
 static int g_nblips;
+/* the legend's lines (g_legend below, same order) */
+enum { K_YOU, K_MISSION, K_PHONE, K_CHURCH, K_GARAGE, K_CRANE, K_TOKEN, K_WEAPON, K_POWERUP, K_FRENZY, K_POLICE, K_N };
+static int g_kind_now = -1;     /* the kind add_blip gives (set before each group) */
+static int g_collect_all;       /* FULL SCREEN MAP: every kind collected, the MINIMAP's ON / OFF per kind aside */
+static uint32_t g_hide_kinds;   /* FULL SCREEN MAP: kinds hidden in its panel (bit per K_*), only while it draws */
 
 /* POLICE: the HUD's wanted head (user sprite 14, the cop with the helmet; maintainer 2026-12-03) */
 #define SYM_COP_HEAD (14 | 0x20000)
@@ -306,7 +391,7 @@ static int g_nblips;
 static void add_blip(float x, float y, float z, int shape, uint32_t colour, int edge, float size)
 {
     if (g_nblips < MAX_BLIPS)
-        g_blips[g_nblips++] = (blip){ x, y, z, shape, colour, edge, size, -1 };
+        g_blips[g_nblips++] = (blip){ x, y, z, shape, colour, edge, size, -1, g_kind_now };
 }
 
 /* OFFICIAL SYMBOLS (maintainer 2026-12-03: the game's own in place of ours, on the map and the minimap): an object
@@ -598,7 +683,9 @@ static void log_models(uint32_t pool)
 static void collect_blips(float pz)
 {
     g_nblips = 0;
-    int missions = opt_get(OPT_BLIP_MISSIONS), places = opt_get(OPT_BLIP_PLACES);
+    g_kind_now = -1;
+    int all = g_collect_all;
+    int missions = all || opt_get(OPT_BLIP_MISSIONS), places = all || opt_get(OPT_BLIP_PLACES);
     /* objects */
     uint32_t pool = wr_rd32(OBJ_POOL_PTR);
     if (pool && wr_mem_valid(pool, 8 + OBJ_N * OBJ_SIZE)) {
@@ -614,20 +701,22 @@ static void collect_blips(float pz)
             if (m >= M_PHONE_RED0 && m <= M_PHONE_GREEN1) {
                 static const uint32_t pc[3] = { C_RED, C_YELLOW, C_GREEN };
                 on = missions, shape = SH_RING, col = gang_map_col(pc[(m - M_PHONE_RED0) / 2]), size = 1.15f;
+                g_kind_now = K_PHONE;
             } else if (m == M_GARAGE) {
                 /* a garage block: four doors side by side (log of wil: obj+0x26 = a respray colour, FA, FB,
                  * FE - the spray shop and three car-weapon shops), one blip per block */
-                on = places, shape = SH_SQUARE, col = C_SPRAY, size = 1.1f;
+                on = places, shape = SH_SQUARE, col = C_SPRAY, size = 1.1f, g_kind_now = K_GARAGE;
             } else if (m == M_CRANE || m == M_CRUSHER)
-                on = places, shape = SH_SQUARE, col = C_CRANE, size = 1.1f;
+                on = places, shape = SH_SQUARE, col = C_CRANE, size = 1.1f, g_kind_now = K_CRANE;
             else if (m == M_TOKEN)
-                on = opt_get(OPT_BLIP_TOKENS), shape = SH_DIAMOND, col = C_TOKEN, size = 0.8f;
+                on = all || opt_get(OPT_BLIP_TOKENS), shape = SH_DIAMOND, col = C_TOKEN, size = 0.8f, g_kind_now = K_TOKEN;
             else if (m >= M_WEAPON0 && m <= M_WEAPON1)
-                on = opt_get(OPT_BLIP_WEAPONS), shape = SH_SQUARE, col = C_WEAPON, size = 0.7f;
+                on = all || opt_get(OPT_BLIP_WEAPONS), shape = SH_SQUARE, col = C_WEAPON, size = 0.7f, g_kind_now = K_WEAPON;
             else if (m >= M_POWERUP0 && m <= M_POWERUP1)
-                on = opt_get(OPT_BLIP_BONUSES), shape = SH_CIRCLE, col = C_POWERUP, size = 0.75f;
+                on = all || opt_get(OPT_BLIP_BONUSES), shape = SH_CIRCLE, col = C_POWERUP, size = 0.75f,
+                g_kind_now = K_POWERUP;
             else if (m == g_kf_model)
-                on = opt_get(OPT_BLIP_FRENZY), shape = SH_X, col = C_FRENZY, size = 1.0f;
+                on = all || opt_get(OPT_BLIP_FRENZY), shape = SH_X, col = C_FRENZY, size = 1.0f, g_kind_now = K_FRENZY;
             if (!on || shape < 0 || !wr_mem_valid(spr, 0x20))
                 continue;
             if (m == M_GARAGE || m == M_CRANE || m == M_CRUSHER) {
@@ -649,12 +738,14 @@ static void collect_blips(float pz)
     }
     /* churches */
     scan_churches();
+    g_kind_now = K_CHURCH;
     if (places)
         for (int i = 0; i < g_nchurch; i++)
             add_blip(g_church[i][0], g_church[i][1], pz, SH_CROSS, C_CHURCH, 0, 1.2f);
     /* frenzy cars - not while a frenzy runs ([[0x6644BC]+0xC1E2D]): then the player is in it or past it */
     uint32_t s = wr_rd32(SCRIPT_PTR);
-    if (opt_get(OPT_BLIP_FRENZY) && s && wr_mem_valid(s + 0xC1E2D, 1) && !wr_rd8(s + 0xC1E2D))
+    g_kind_now = K_FRENZY;
+    if ((all || opt_get(OPT_BLIP_FRENZY)) && s && wr_mem_valid(s + 0xC1E2D, 1) && !wr_rd8(s + 0xC1E2D))
         for (int i = 0; i < g_nkf_car; i++) {
             float x, y, z;
             if (kf_car_place(g_kf_entry[i], &x, &y, &z))
@@ -665,7 +756,8 @@ static void collect_blips(float pz)
      * (22 / 54 / 3) is left out; each car checked on its own: no wrecks (car_wrecked); crewed (driver
      * car+0x54) bigger than parked */
     uint32_t cars = wr_rd32(CAR_POOL_PTR);
-    if (opt_get(OPT_BLIP_POLICE) && cars && wr_mem_valid(cars, 8)) {
+    g_kind_now = K_POLICE;
+    if ((all || opt_get(OPT_BLIP_POLICE)) && cars && wr_mem_valid(cars, 8)) {
         uint32_t c = wr_rd32(cars + 4);
         for (int k = 0; c && k < CAR_N; k++, c = wr_rd32(c + 0x4C)) {
             if (!wr_mem_valid(c, 0xBC))
@@ -688,7 +780,8 @@ static void collect_blips(float pz)
     uint32_t hud = wr_rd32(HUD_PTR);
     /* NAVIGATION ARROWS ON MINIMAP: every arrow the game shows - outside the map as an arrow on its rim (draw_blips);
      * gang phone arrows only there (in the map the phones are drawn above) */
-    int on_map = nav_on_map(), nav = opt_get(OPT_NAV_ARROWS) != NAV_OFF;
+    int on_map = all || nav_on_map(), nav = all || opt_get(OPT_NAV_ARROWS) != NAV_OFF;
+    g_kind_now = K_MISSION;
     if ((missions || on_map) && nav && hud && wr_mem_valid(hud + ARROW_MGR, ARROW_N_GAME * ARROW_SIZE))
         for (int i = 0; i < ARROW_N_GAME; i++) {
             uint32_t a = hud + ARROW_MGR + (uint32_t)i * ARROW_SIZE;
@@ -710,7 +803,7 @@ static void collect_blips(float pz)
                      phone ? 2 : 1, 1.35f);
         }
     /* LEVEL EXIT ARROW ON MINIMAP / BOTH: its circle in the map (outside, its arrow is on the rim: keep_on_edge 3) */
-    if (hud && opt_get(OPT_MINIMAP) && (exit_mode() == EX_MAP || exit_mode() == EX_BOTH) &&
+    if (hud && (all || (opt_get(OPT_MINIMAP) && (exit_mode() == EX_MAP || exit_mode() == EX_BOTH))) &&
         wr_mem_valid(hud + ARROW_MGR, ARROW_N_GAME * ARROW_SIZE))
         for (int i = 0; i < ARROW_N_GAME; i++) {
             uint32_t a = hud + ARROW_MGR + (uint32_t)i * ARROW_SIZE, t = wr_rd32(a + 0x78);
@@ -720,6 +813,7 @@ static void collect_blips(float pz)
             uint32_t c = wr_rd32(a + 0x20) == 5 && (wr_time_ms() / 300u) % 2u ? 0xFFFFFFFFu : C_MISSION;
             add_blip(q14(wr_rd32(t + 0x14)), q14(wr_rd32(t + 0x18)), q14(wr_rd32(t + 0x1C)), SH_CIRCLE, c, 3, 1.35f);
         }
+    g_kind_now = -1;   /* the waypoint: never hidden */
     waypoint_blip(pz);
 }
 
@@ -759,8 +853,24 @@ static int rim_point(const view *v, float tx, float ty, float *sx, float *sy)
     /* the turned arrow's half size across x and y, in pixels */
     float ex = 0.5f * px * hypotf(ux * ARROW_LONG, uy * ARROW_WIDE);   /* an arrowhead, not a box: rounder */
     float ey = 0.5f * px * hypotf(uy * ARROW_LONG, ux * ARROW_WIDE);
-    float hx = v->s / 2 - ex - RIM_GAP, hy = v->s / 2 - ey - RIM_GAP;
+    float hx = v->s / 2 - ex - RIM_GAP, hy = v->s / 2 - ey - RIM_GAP, mx = v->x + v->s / 2, my = v->y + v->s / 2;
+    if (v->clip) {   /* WIDE: inside its own rounded rectangle, not the square (maintainer 2026-12-18, screenshot) */
+        hx = (v->cl_x1 - v->cl_x0) / 2 - ex - RIM_GAP;
+        hy = (v->cl_y1 - v->cl_y0) / 2 - ey - RIM_GAP;
+        mx = (v->cl_x0 + v->cl_x1) / 2, my = (v->cl_y0 + v->cl_y1) / 2;
+    }
     float t = fminf(fabsf(ux) > 1e-4f ? hx / fabsf(ux) : 1e9f, fabsf(uy) > 1e-4f ? hy / fabsf(uy) : 1e9f);
+    if (v->clip && v->rad > 0) {   /* in a rounded corner: on the corner's arc, as far in as on the edges */
+        float ri = fmaxf(0.0f, v->rad - fminf(ex, ey) - RIM_GAP), qx = ux * t, qy = uy * t;
+        float kx = hx - ri, ky = hy - ri;
+        if (ri > 0 && fabsf(qx) > kx && fabsf(qy) > ky) {
+            /* the ray's meeting with the circle of radius ri round (sx*kx, sy*ky) */
+            float ccx = copysignf(kx, ux), ccy = copysignf(ky, uy), b = ux * ccx + uy * ccy;
+            float c = ccx * ccx + ccy * ccy - ri * ri, disc = b * b - c;
+            if (disc >= 0)
+                t = b + sqrtf(disc);
+        }
+    }
     if (opt_get(OPT_ARROW_PLACE) == 1) {
         /* BY DISTANCE (maintainer 2026-12-03, to try): a near target's arrow further in (from 45 % of the way out
          * just outside the map), a far one's at the rim (4 x the map's reach and more) - it slides as you get near */
@@ -768,8 +878,8 @@ static int rim_point(const view *v, float tx, float ty, float *sx, float *sy)
         f = f < 0 ? 0 : f > 1 ? 1 : f;
         t *= 0.45f + 0.55f * f;
     }
-    *sx = v->x + v->s / 2 + ux * t;
-    *sy = v->y + v->s / 2 + uy * t;
+    *sx = mx + ux * t;
+    *sy = my + uy * t;
     return 1;
 }
 
@@ -841,6 +951,8 @@ static void draw_blips(X86Ctx *ctx, const view *v, float pz)
             const blip *b = &g_blips[i];
             if ((b->keep_on_edge != 0) != pass)
                 continue;
+            if (b->kind >= 0 && (g_hide_kinds >> b->kind & 1u))
+                continue;   /* FULL SCREEN MAP: this kind switched off in its panel */
             float sx, sy;
             int in = to_screen(v, b->x, b->y, &sx, &sy);
             float d = base * b->size;
@@ -861,6 +973,9 @@ static void draw_blips(X86Ctx *ctx, const view *v, float pz)
                     float l = sqrtf(dx * dx + dy * dy), k = l > 1e-3f ? (v->s / 2 - h) / l : 0;
                     sx = cx + dx * k;
                     sy = cy + dy * k;
+                } else if (v->clip) {   /* FULL SCREEN MAP: on the screen's edge */
+                    sx = fminf(fmaxf(sx, v->cl_x0 + h), v->cl_x1 - h);
+                    sy = fminf(fmaxf(sy, v->cl_y0 + h), v->cl_y1 - h);
                 } else {
                     sx = fminf(fmaxf(sx, v->x + h), v->x + v->s - h);
                     sy = fminf(fmaxf(sy, v->y + h), v->y + v->s - h);
@@ -1324,6 +1439,87 @@ int gta2_radar_draw_full(X86Ctx *ctx, float x, float y, float s)
     return 1;
 }
 
+/* ---- FULL SCREEN MAP (MAP STYLE FULL SCREEN, maintainer 2026-12-18) ------------------------------------------------
+ * The whole screen is the map; its middle is the cursor (the map moves under it), r = blocks from the middle to the
+ * top edge (the zoom). Every kind is collected (the MINIMAP's ON / OFF per kind is for the minimap); hide = the kinds
+ * switched off in its panel. */
+int gta2_radar_draw_screen(X86Ctx *ctx, float x, float y, float w, float h, float r, uint32_t hide)
+{
+    float px, py, pz;
+    uint32_t ped = player_place(&px, &py, &pz);
+    if (!ped || !picture_ready())
+        return 0;
+    float s = fmaxf(w, h), rs = r * s / h;   /* a square around the screen, the same scale */
+    /* the view stays on the district (maintainer 2026-12-18: in 16:9 it stuck to the right edge): where the screen
+     * shows less than the district its middle is kept far enough in that no edge shows, where it shows more the
+     * district is centred; the cursor then moves over the screen instead of staying in its middle */
+    float hx = r * w / h, hy = r;   /* blocks from the middle to the screen's side / top */
+    float cx = hx * 2 >= MAP_N ? MAP_N / 2.0f : fminf(fmaxf(g_cur_x, hx), MAP_N - hx);
+    float cy = hy * 2 >= MAP_N ? MAP_N / 2.0f : fminf(fmaxf(g_cur_y, hy), MAP_N - hy);
+    view v = { x + w / 2 - s / 2, y + h / 2 - s / 2, s, cx, cy, rs, 0, 1, x, y, x + w, y + h };
+    gbh_port_rect(x, y, w, h, 0xFF0C0E12u);   /* beyond the district's edge */
+    g_collect_all = 1;
+    collect_blips(pz);
+    g_collect_all = 0;
+    draw_map(&v);
+    g_hide_kinds = hide;
+    draw_blips(ctx, &v, pz);
+    g_hide_kinds = 0;
+    if (!(hide >> K_YOU & 1u)) {   /* the player's arrow as big as on a LARGE minimap */
+        float sx, sy, ps = h * 0.36f;
+        to_screen(&v, px, py, &sx, &sy);
+        if (sx > x - ps && sx < x + w + ps && sy > y - ps && sy < y + h + ps) {
+            view pv = { sx - ps / 2, sy - ps / 2, ps, px, py, 16.0f };
+            draw_player(&pv, px, py, player_angle(ped));
+        }
+    }
+    /* the cursor: a ring, blinking a little (in the middle unless the view stops at the district's edge) */
+    if (shapes_ready()) {
+        float d = fmaxf(14.0f, h / 28.0f), ccx, ccy;
+        to_screen(&v, g_cur_x, g_cur_y, &ccx, &ccy);
+        uint32_t c = (wr_time_ms() / 400u) % 2u ? 0xFFFFFFFFu : C_WAYPOINT;
+        float u0 = (float)SH_RING / SH_N;
+        gbh_port_atlas_quad(g_shapes, ccx - d / 2, ccy - d / 2, d, d, u0, 0, u0 + 1.0f / SH_N, 1, c, 0);
+    }
+    return 1;
+}
+
+void gta2_radar_cursor_get(float *x, float *y) { *x = g_cur_x, *y = g_cur_y; }
+
+void gta2_radar_cursor_to_player(void)
+{
+    float px, py, pz;
+    if (player_place(&px, &py, &pz))
+        g_cur_x = px, g_cur_y = py;
+}
+
+/* the panel's lines: every kind (the MINIMAP's switches aside), its symbol at (x, y) d wide, dimmed when off */
+int gta2_radar_kind_count(void) { return K_N; }
+
+const char *gta2_radar_kind(X86Ctx *ctx, int i, float x, float y, float d, int dim)
+{
+    (void)ctx;
+    if (i < 0 || i >= K_N)
+        return NULL;
+    const legend_item *it = &g_legend[i];
+    uint32_t tint = dim ? 0x60FFFFFFu : 0xFFFFFFFFu;
+    int f = it->model == -2 ? model_frame(g_kf_model) : it->model == -3 ? SYM_COP_HEAD
+            : it->model >= 0 ? model_frame(it->model) : -1;
+    if (f >= 0 && it->model == M_WEAPON0)
+        f |= 0x10000;
+    if (f >= 0 && draw_official(f, x, y, d * 1.6f, tint))
+        return it->label;
+    if (it->shape == SH_PLAYER) {
+        if (arrow_ready())
+            gbh_port_atlas_quad(g_arrow, x - d * 0.75f, y - d * 0.75f, d * 1.5f, d * 1.5f, 0, 0, 0.125f, 0.125f, tint, 0);
+    } else if (shapes_ready()) {
+        float u0 = (float)it->shape / SH_N;
+        uint32_t c = dim ? (it->colour & 0x00FFFFFFu) | 0x60000000u : it->colour;
+        gbh_port_atlas_quad(g_shapes, x - d / 2, y - d / 2, d, d, u0, 0, u0 + 1.0f / SH_N, 1, c, 0);
+    }
+    return it->label;
+}
+
 /* a subtitle (pager / speaker message) up this frame: [HUD+0xE4 +0x6F8] != 0, HUD = sub_004CA440's ecx (see below);
  * the time it was last seen - the autosave takes a job brief at a phone as the job's start (gta2_saveany.c) */
 uint32_t g_gta2_subtitle_ms;   /* wr_time_ms(); 0 = never */
@@ -1342,7 +1538,7 @@ void gta2_radar_draw(X86Ctx *ctx)
     static const float size[] = { 0.22f, 0.28f, 0.36f };     /* of the screen height */
     static const float half[] = { 10.0f, 16.0f, 26.0f };     /* blocks from the middle to the edge */
     float sw = (float)g_gfx.w, sh = (float)g_gfx.h;
-    view v;
+    view v = { 0 };
     v.s = floorf(sh * size[opt_get(OPT_MINIMAP_SIZE)]);
     /* POSITION X / Y: 0..100 % of the free room; at 0 / 100 % it sits in the corner, only its frame
      * (drawn outside the square) kept on screen (maintainer 2026-11-27: "ins letzte Eck") */
@@ -1364,11 +1560,35 @@ void gta2_radar_draw(X86Ctx *ctx)
     v.cy = py;
     v.round = opt_get(OPT_MINIMAP_SHAPE) == 1;
     v.r = half[opt_get(OPT_MINIMAP_ZOOM)];
+    float S = v.s;   /* the square's size: the player's arrow keeps it in every shape */
+    if (opt_get(OPT_MINIMAP_SHAPE) == 2) {
+        /* WIDE (maintainer 2026-12-18): a wide rectangle with rounded corners, about the square's area; the same
+         * scale as the square (blocks per pixel), so it shows more to the sides and a little less up and down */
+        float rw = floorf(S * 1.45f), rh = floorf(S * 0.80f);
+        float x0 = floorf(m + (sw - rw - 2 * m) * fx), y0 = floorf(m + (sh - rh - 2 * m) * fy);
+        float k = v.r / (S / 2);   /* blocks per pixel */
+        v.s = rw;
+        v.r = k * rw / 2;
+        v.x = x0;
+        v.y = y0 + rh / 2 - rw / 2;
+        v.clip = 1;
+        v.cl_x0 = x0, v.cl_y0 = y0, v.cl_x1 = x0 + rw, v.cl_y1 = y0 + rh;
+        v.rad = floorf(rh * 0.12f);
+        if ((int32_t)(hide_until - now) > 0 && y0 + rh > sh * 0.70f)
+            return;
+    }
     g_mm = v;
     g_mm_frame = g_gfx.frames;
     collect_blips(pz);
     draw_map(&g_mm);
     draw_blips(ctx, &g_mm, pz);
-    draw_player(&g_mm, px, py, player_angle(ped));
+    if (g_mm.clip) {   /* WIDE: the arrow as big as on the square */
+        view pv = { px, py, S, px, py, v.r };
+        to_screen(&g_mm, px, py, &pv.x, &pv.y);
+        pv.x -= S / 2, pv.y -= S / 2;
+        pv.r = S / 2 * (v.r / (v.s / 2));
+        draw_player(&pv, px, py, player_angle(ped));
+    } else
+        draw_player(&g_mm, px, py, player_angle(ped));
     draw_frame(&g_mm);
 }

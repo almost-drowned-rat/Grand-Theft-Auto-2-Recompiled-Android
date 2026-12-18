@@ -72,6 +72,7 @@ extern float g_port_quad_scale;   /* 1 = normal; set around one sprite's draw */
 extern float g_port_quad_tint, g_port_quad_alpha;   /* colour factor and opacity, 1 = normal */
 void gbh_port_image(const uint32_t *rgba, uint32_t iw, uint32_t ih, float x, float y, float w, float h);
 void gbh_port_rect(float x, float y, float w, float h, uint32_t rgba);   /* rgba: R in the low byte */
+void gbh_blur_scene(void);   /* MENU STYLE MODERN: the picture drawn so far, blurred in place (render/bloom.c) */
 /* the port's glyph atlas (src/gta2_text.c): made once, quads modulated by a colour */
 void *gbh_port_atlas_create(const uint32_t *rgba, uint32_t w, uint32_t h);
 void gbh_port_atlas_free(void *atlas);   /* the Vulkan texture, or under a renderer mod the mod's handle */
